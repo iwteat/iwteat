@@ -1837,6 +1837,20 @@
 
 <script>
 
+    // Everything a restaurant owner or a customer typed (dish, option, address, note...) is TEXT, never HTML.
+    // Put it through escHtml() whenever it is placed inside an innerHTML template or an HTML attribute.
+    function escHtml(v) {
+        return String(v == null ? '' : v).replace(/[&<>"'`]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' }[c]));
+    }
+    // An id used inside an id="..." attribute or an onclick="fn('...')" handler: letters, digits and _ - : . only.
+    function safeId(v) { return String(v == null ? '' : v).replace(/[^A-Za-z0-9_:.\-]/g, '').slice(0, 64); }
+    // A picture link may only be https or a plain relative path; anything else (javascript:, data:, quotes) becomes "".
+    function safeImg(v) {
+        const t = String(v == null ? '' : v).trim();
+        if (/^https:\/\/[^\s"'<>`\\]+$/.test(t)) return t;
+        if (/^[A-Za-z0-9_\-./]+$/.test(t) && !t.includes('..') && !t.startsWith('/')) return t;
+        return '';
+    }
 
     // ================= ICONS (inline SVG, replaces the old emojis) =================
     // Simple line icons drawn with currentColor, so they follow the text colour of whatever
@@ -2113,7 +2127,7 @@ const telegramUser = tg?.initDataUnsafe?.user || null;
     }
     function orderItemsText(order) {
         if (Array.isArray(order.items) && order.items.length) {
-            return order.items.map(i => `${i.quantity || i.qty || 1}× ${i.name}`).join(', ');
+            return order.items.map(i => `${i.quantity || i.qty || 1}× ${escHtml(i.name)}`).join(', ');
         }
         const n = order.itemCount || 0;
         return `${n} item${n === 1 ? '' : 's'}`;
@@ -3518,7 +3532,7 @@ let homeBrowseCache = null;
             btn.className = `cat-btn ${cat.name === activeCategoryName ? 'active' : ''}`;
             btn.id = `cat-tab-${cat.id}`;
             btn.onclick = () => scrollToCategory(cat.name, cat.id);
-            btn.innerHTML = `<div class="cat-icon-container">${cat.icon}</div><span class="cat-text">${homeEsc(cat.name)}</span>`;
+            btn.innerHTML = `<div class="cat-icon-container">${escHtml(cat.icon)}</div><span class="cat-text">${homeEsc(cat.name)}</span>`;
             scrollContainer.appendChild(btn);
         });
     }
@@ -3531,7 +3545,7 @@ let homeBrowseCache = null;
             const section = document.createElement('div');
             section.className = 'category-section';
             section.id = `cat-sec-${cat.id}`;
-            section.innerHTML = `<div class="category-section-title"><span>${cat.icon}</span> ${homeEsc(cat.name)}</div><div class="item-grid" id="grid-${cat.id}"></div>`;
+            section.innerHTML = `<div class="category-section-title"><span>${escHtml(cat.icon)}</span> ${homeEsc(cat.name)}</div><div class="item-grid" id="grid-${safeId(cat.id)}"></div>`;
             container.appendChild(section);
             
             const grid = document.getElementById(`grid-${cat.id}`);
@@ -3553,7 +3567,7 @@ let homeBrowseCache = null;
                     <div class="food-media${hasPhoto ? '' : ' no-photo'}">
                         ${hasPhoto ? `<img src="${homeEsc(dish.image)}" loading="lazy" alt="${homeEsc(dish.name)}" onerror="this.parentElement.classList.add('no-photo');this.remove()">` : ''}
                         ${ratingHtml}
-                        <div class="card-qty-zone" id="qty-zone-${dish.id}">${dish.soldOut ? '' : buildCardQtyControlHTML(dishQty)}</div>
+                        <div class="card-qty-zone" id="qty-zone-${safeId(dish.id)}">${dish.soldOut ? '' : buildCardQtyControlHTML(dishQty)}</div>
                     </div>
                     <div class="food-info">
                         <h3>${homeEsc(dish.name)}</h3>
@@ -3727,7 +3741,7 @@ let homeBrowseCache = null;
                     <div class="size-button-group">
                         ${dish.sizes.map((s, i) => `
                             <button class="size-btn ${i===0?'active':''}" id="modal-size-btn-${i}" onclick="selectDynamicSize(${i})">
-                                ${s.name} <span class="size-price">${Math.round(s.price)} MMK</span>
+                                ${escHtml(s.name)} <span class="size-price">${Math.round(s.price)} MMK</span>
                             </button>`).join('')}
                     </div>
                 </div>`;
@@ -3772,9 +3786,9 @@ let homeBrowseCache = null;
         if (visible.length === 0) return '';
         const sel = selectedGroupChoices[g.id];
         return `
-            <div class="options-group" id="group-${g.id}">
+            <div class="options-group" id="group-${safeId(g.id)}">
                 <div class="options-header-line">
-                    <h4>${g.title || 'Select Option'}</h4>
+                    <h4>${escHtml(g.title || 'Select Option')}</h4>
                     <span style="font-size: 11px; font-weight: 600; color: ${g.required ? '#E5484D' : 'var(--primary)'};">${g.required ? 'Required' : 'Optional'}</span>
                 </div>
                 <div>
@@ -3784,8 +3798,8 @@ let homeBrowseCache = null;
                         return `
                             <label class="option-item-row">
                                 <div class="option-item-label">
-                                    <input type="radio" name="modal-group-${g.id}" ${checked ? 'checked' : ''} onclick="handleGroupSingleClick('${g.id}', ${i}, ${!!g.required})">
-                                    <span>${opt.name}</span>
+                                    <input type="radio" name="modal-group-${safeId(g.id)}" ${checked ? 'checked' : ''} onclick="handleGroupSingleClick('${safeId(g.id)}', ${i}, ${!!g.required})">
+                                    <span>${escHtml(opt.name)}</span>
                                 </div>
                                 <span class="option-item-price">${price > 0 ? '+' + Math.round(price) + ' MMK' : 'Free'}</span>
                             </label>`;
@@ -3798,9 +3812,9 @@ let homeBrowseCache = null;
         if (visible.length === 0) return '';
         const sel = selectedGroupChoices[g.id] || [];
         return `
-            <div class="options-group" id="group-${g.id}">
+            <div class="options-group" id="group-${safeId(g.id)}">
                 <div class="options-header-line">
-                    <h4>${g.title || 'Add Extras'}</h4>
+                    <h4>${escHtml(g.title || 'Add Extras')}</h4>
                     ${g.required ? `<span style="font-size: 11px; font-weight: 600; color: #E5484D;">Pick at least one</span>` : ''}
                 </div>
                 <div>
@@ -3811,7 +3825,7 @@ let homeBrowseCache = null;
                             <label class="option-item-row">
                                 <div class="option-item-label">
                                     <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleGroupMulti('${g.id}', ${i}, this.checked)">
-                                    <span>${opt.name}</span>
+                                    <span>${escHtml(opt.name)}</span>
                                 </div>
                                 <span class="option-item-price">+${Math.round(price)} MMK</span>
                             </label>`;
@@ -4083,10 +4097,10 @@ let homeBrowseCache = null;
         if (savedTabScope === 'favorites') {
             box.innerHTML = favorites.length ? `<div class="favorites-grid">${favorites.map(f => `
                 <div class="fav-card" onclick="openSavedDish('${f.restaurantId}', ${f.dishId})">
-                    <img src="${f.image || ''}" alt="" onerror="this.style.opacity=0.2;">
+                    <img src="${escHtml(safeImg(f.image))}" alt="" onerror="this.style.opacity=0.2;">
                     <div class="fc-body">
-                        <div class="fc-name">${f.name}</div>
-                        <div class="fc-restaurant">${f.restaurantName || ''}</div>
+                        <div class="fc-name">${escHtml(f.name)}</div>
+                        <div class="fc-restaurant">${escHtml(f.restaurantName)}</div>
                     </div>
                 </div>`).join('')}</div>`
                 : `<div class="empty-state" style="text-align:center; padding: 40px 20px; color: var(--text-muted);">No favorites yet — tap the ${icon('heart', 14)} on any item's page to save it here.</div>`;
@@ -4096,8 +4110,8 @@ let homeBrowseCache = null;
             <div class="saved-cart-card">
                 <div class="saved-cart-head">
                     <div>
-                        <div class="saved-cart-title">${c.title}</div>
-                        <div class="saved-cart-meta">${c.restaurantName || ''} · ${new Date(c.createdAt).toLocaleDateString()}</div>
+                        <div class="saved-cart-title">${escHtml(c.title)}</div>
+                        <div class="saved-cart-meta">${escHtml(c.restaurantName)} · ${new Date(c.createdAt).toLocaleDateString()}</div>
                     </div>
                     <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
                         <button class="saved-cart-addall" onclick="addSavedCartToCart(${c.id})">+ Add to cart</button>
@@ -4106,9 +4120,9 @@ let homeBrowseCache = null;
                 </div>
                 ${c.items.map(i => `
                     <div class="saved-item-chip" onclick="openSavedDish('${c.restaurantId}', ${i.dishId})">
-                        <img src="${i.image || ''}" alt="" onerror="this.style.opacity=0.2;">
+                        <img src="${escHtml(safeImg(i.image))}" alt="" onerror="this.style.opacity=0.2;">
                         <div>
-                            <div class="sic-name">${i.name} × ${i.quantity}</div>
+                            <div class="sic-name">${escHtml(i.name)} × ${escHtml(i.quantity)}</div>
                             <div class="sic-sub">${i.options && i.options !== 'Standard' ? i.options : ''}</div>
                         </div>
                     </div>`).join('')}
@@ -4381,7 +4395,7 @@ let homeBrowseCache = null;
             return `
                 <div class="cart-restaurant-group" onclick="openRestaurantCart('${group.restaurantId}')">
                     <div class="cart-restaurant-group-header">
-                        <h3>${group.restaurantName}</h3>
+                        <h3>${escHtml(group.restaurantName)}</h3>
                         <span class="cart-restaurant-group-arrow">›</span>
                     </div>
                     <p class="cart-restaurant-group-preview">${previewNames}${moreCount}</p>
@@ -4604,9 +4618,9 @@ let homeBrowseCache = null;
             const unavailable = !!lineProblem;
             itemsHtml += `
                 <div class="cart-item-row ${unavailable ? 'cart-item-unavailable' : ''}" data-dish-id="${item.dishId !== undefined ? item.dishId : ''}" onclick="if(!event.target.closest('.qty-control')) openSavedDish('${item.restaurantId}', ${item.dishId !== undefined ? item.dishId : 'undefined'})">
-                    <img src="${item.image}" class="cart-item-img" alt="food" onerror="this.removeAttribute('src')">
+                    <img src="${escHtml(safeImg(item.image))}" class="cart-item-img" alt="food" onerror="this.removeAttribute('src')">
                     <div class="cart-item-info">
-                        <div class="cart-item-title">${item.name}</div>
+                        <div class="cart-item-title">${escHtml(item.name)}</div>
                         <div class="cart-item-options">${item.options}</div>
                         ${unavailable ? `<div class="cart-item-unavailable-badge">${CART_LINE_LABEL[lineProblem] || 'Currently unavailable'}</div>` : `<div class="cart-item-price">${itemTotal} MMK</div>`}
                     </div>
@@ -4636,16 +4650,16 @@ let homeBrowseCache = null;
                     <div class="radio-custom"></div>
                     <div class="address-info">
                         <div class="address-info-header">
-                            <span class="address-title">${addr.label}</span>
+                            <span class="address-title">${escHtml(addr.label)}</span>
                             <div style="display:flex; gap:10px; align-items:center;">
                                 <button class="btn-edit-addr" onclick="event.stopPropagation(); openAddressModal(${addr.id})">Change</button>
                                 <button style="background:none; border:none; color:#E5484D; font-size:12px; font-weight:600; cursor:pointer;" onclick="event.stopPropagation(); deleteAddressPrompt(${addr.id})">Remove</button>
                             </div>
                         </div>
                         <div class="address-details">
-                            <p>${addr.name}</p>
-                            <p>${addr.address}</p>
-                            <p>${addr.phone}</p>
+                            <p>${escHtml(addr.name)}</p>
+                            <p>${escHtml(addr.address)}</p>
+                            <p>${escHtml(addr.phone)}</p>
                         </div>
                     </div>
                 </div>`;
@@ -4844,7 +4858,7 @@ let homeBrowseCache = null;
         const grandTotal = itemsTotal + feesTotal;
 
         const activeAddr = savedAddresses.find(a => a.id === activeAddressId);
-        const addressText = activeAddr ? `${activeAddr.name} (${activeAddr.phone}) — ${activeAddr.address}` : 'No address selected';
+        const addressText = activeAddr ? escHtml(`${activeAddr.name} (${activeAddr.phone}) — ${activeAddr.address}`) : 'No address selected';
 
         const deliveryLabel = deliveryMethod === 'pickup' ? 'Self-pick up' : 'Delivery';
         const paymentLabel = escPay((paymentMethods.find(p => p.id === selectedPaymentMethod) || {}).name || selectedPaymentMethod || '—');
@@ -4858,7 +4872,7 @@ let homeBrowseCache = null;
         container.innerHTML = `
             ${blockReason ? `<div class="cart-alert"><div>${escPay(blockReason)} Go back to review your cart.</div></div>` : ''}
             <div class="cart-section-card" style="margin-bottom: 16px;">
-                <div class="cart-section-title" style="margin-bottom: 14px;">${restaurantName}</div>
+                <div class="cart-section-title" style="margin-bottom: 14px;">${escHtml(restaurantName)}</div>
                 <div class="summary-row"><span>Order ID</span><span>#${pendingOrderRef || '—'}</span></div>
                 <div class="summary-row"><span>Delivery Method</span><span>${deliveryLabel}</span></div>
                 ${finalEtaRowHtml(activeCartRestaurantId, items)}
