@@ -2341,7 +2341,6 @@
     if (vars) el.dataset.i18nVars = JSON.stringify(vars); else delete el.dataset.i18nVars;
     el.textContent = tr(key, vars);
   }
-  function clearI18n(el) { if (!el) return; delete el.dataset.i18n; delete el.dataset.i18nVars; el.textContent = ''; }
 
   function applyI18n(root) {
     const scope = root || document;
@@ -2490,33 +2489,6 @@
 
   let _groupIdCounter = 0;
   function newGroupId() { return 'grp-' + Date.now() + '-' + (_groupIdCounter++); }
-
-  // One-time, in-memory upgrade of a category (and its items) saved before
-  // option groups existed: a category only ever had one unnamed shared
-  // single-choice list and one unnamed shared add-on list, and an item only
-  // ever had one titled single-choice list and one titled add-on list. Each
-  // becomes its own (Optional, by default) group here. Leaves everything
-  // else untouched, and does nothing if optionGroups is already present.
-  function migrateCategoryOptionGroups(cat) {
-    if (!cat.optionGroups) {
-      const groups = [];
-      if ((cat.categorySingleOptions || []).length) groups.push({ id: newGroupId(), kind: 'single', title: 'Options', required: false, options: cat.categorySingleOptions });
-      if ((cat.categoryMultiOptions || []).length) groups.push({ id: newGroupId(), kind: 'multi', title: 'Add-ons', required: false, options: cat.categoryMultiOptions });
-      cat.optionGroups = groups;
-      delete cat.categorySingleOptions;
-      delete cat.categoryMultiOptions;
-    }
-    (cat.items || []).forEach(migrateItemOptionGroups);
-  }
-  function migrateItemOptionGroups(item) {
-    if (item.optionGroups) return;
-    const groups = [];
-    if ((item.singleChoices || []).length) groups.push({ id: newGroupId(), kind: 'single', title: item.singleChoiceTitle || 'Select Option', required: false, options: item.singleChoices });
-    if ((item.extras || []).length) groups.push({ id: newGroupId(), kind: 'multi', title: item.extrasTitle || 'Add Extras', required: false, options: item.extras });
-    item.optionGroups = groups;
-    delete item.singleChoiceTitle; delete item.singleChoices;
-    delete item.extrasTitle; delete item.extras;
-  }
 
   /* ================= LOGIN (automatic, through Telegram) ================= */
 
@@ -3259,7 +3231,6 @@
       if (!res.ok) throw new Error(`Server returned ${res.status}`);
       const data = await res.json();
       menuCategories = Array.isArray(data) ? data : [];
-      menuCategories.forEach(migrateCategoryOptionGroups);
       setSyncStatus('saved', manual ? 'Reloaded' : 'Synced');
       renderAll();
     } catch (err) {
@@ -4502,7 +4473,6 @@
     if (pendingForAlarm().length) startOrderAlarm();
     else if (alarmActive) stopOrderAlarm();
   }
-  function playNewOrderSound() { startOrderAlarm(); }
   // After a tap the browser allows sound, so retry the alarm if it was blocked before.
   ['click', 'touchend'].forEach(t => document.addEventListener(t, () => { if (alarmActive) startAlarmAudio(); }, true));
   document.addEventListener('visibilitychange', () => { if (!document.hidden && alarmActive) startAlarmAudio(); });
