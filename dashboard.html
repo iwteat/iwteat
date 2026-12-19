@@ -398,7 +398,6 @@ async function api(path, { method = 'GET', body } = {}) {
 }
 const post = (path, body) => api(path, { method: 'POST', body });
 // A failed action shows its reason as a toast; a missing sign-in is handled by signOut() already.
-const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { if (e.status !== 403) ui.toast(e.message, 'err'); } };
 
 /* Uploads to the same Cloudinary account the restaurant dashboard uses (unsigned preset). Reports progress 0..1. */
 function uploadToCloudinary(file, onProgress) {
