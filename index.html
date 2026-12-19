@@ -1986,8 +1986,7 @@ const telegramUser = tg?.initDataUnsafe?.user || null;
 
     /* ================= PROFILE: active orders, order tracker, full history ================= */
 
-    // Every status the bot can put an order in, with its label + colour. The last three are legacy
-    // statuses from before the multi-stage flow, kept so older orders still render.
+    // Every status the bot can put an order in, with its label + colour.
     const ORDER_STATUS_META = {
         payment_pending:    { icon: icon('clock'),       label: 'Verifying Payment',      css: 'pending' },
         payment_failed:     { icon: icon('xCircle'),     label: 'Payment Failed',         css: 'canceled' },
@@ -1998,12 +1997,10 @@ const telegramUser = tg?.initDataUnsafe?.user || null;
         delivered:          { icon: icon('checkCircle'), label: 'Delivered',              css: 'confirmed' },
         user_canceled:      { icon: icon('xCircle'),     label: 'Canceled',               css: 'canceled' },
         pending:            { icon: icon('clock'),       label: 'Pending',                css: 'pending' },
-        confirmed:          { icon: icon('checkCircle'), label: 'Succeeded',              css: 'confirmed' },
-        canceled:           { icon: icon('xCircle'),     label: 'Canceled',               css: 'canceled' },
     };
     const ORDER_ACTIVE    = new Set(['payment_pending', 'restaurant_pending', 'awaiting_rider', 'rider_assigned', 'pending']);
-    const ORDER_SUCCEEDED = new Set(['delivered', 'confirmed']);
-    const ORDER_CANCELLED = new Set(['payment_failed', 'order_rejected', 'user_canceled', 'canceled']);
+    const ORDER_SUCCEEDED = new Set(['delivered']);
+    const ORDER_CANCELLED = new Set(['payment_failed', 'order_rejected', 'user_canceled']);
 
     // --- Tracker: one horizontal line ------------------------------------------------------------
     // Five steps left to right: the four stages, then "Succeed" (the goal, lit up green once delivered).
@@ -2441,19 +2438,6 @@ const SERVER_URL = 'https://chitkool.pythonanywhere.com';
 // keep in sync with compute_tax() in the Python backend.
 const TAX_RATE_PERCENT = 5;
 const taxSettingsByRestaurant = {};   // restaurantId -> { enableTax, taxMode }
-async function loadTaxSettings(restaurantId) {
-    try {
-        const res = await fetch(`${SERVER_URL}/api/restaurant-info?restaurant=${encodeURIComponent(restaurantId)}`, { cache: 'no-store' });
-        if (!res.ok) throw new Error(`Server returned ${res.status}`);
-        const info = await res.json();
-        taxSettingsByRestaurant[restaurantId] = {
-            enableTax: info.enableTax === true,
-            taxMode: info.taxMode === 'exclusive' ? 'exclusive' : 'inclusive'
-        };
-    } catch (e) {
-        console.warn('Could not load tax settings:', e);   // keep whatever we had; the server still applies the right tax
-    }
-}
 function computeTax(restaurantId, subtotal) {
     const t = taxSettingsByRestaurant[restaurantId] || { enableTax: false, taxMode: 'inclusive' };
     if (!t.enableTax || subtotal <= 0) return { enabled: false, mode: '', tax: 0, extra: 0 };
@@ -2597,7 +2581,7 @@ async function submitFinalOrder() {
         payBtn.innerText = originalBtnText || 'Make Payment';
     }
 }
-    const STORAGE_KEY_MENU_DATA = 'bite_slice_custom_menu_v7'; // local cache of the shared menu — server (see API_BASE) is now the real source of truth
+    const STORAGE_KEY_MENU_DATA = 'iwteat_custom_menu_v7'; // local cache of the shared menu — server (see API_BASE) is now the real source of truth
     const API_BASE = 'https://chitkool.pythonanywhere.com'; // your Flask backend on PythonAnywhere
 
     // Which restaurant's storefront is currently active. Persists across visits
@@ -2610,39 +2594,18 @@ async function submitFinalOrder() {
     // Addresses are scoped PER Telegram account (by their numeric user id), not just per device —
     // otherwise anyone else using Telegram on the same phone/browser would see your saved address,
     // and vice-versa. Falls back to a shared "guest" bucket only if opened outside Telegram entirely.
-    const STORAGE_KEY_ADDRESSES = telegramUser ? `bite_slice_user_addresses_${telegramUser.id}` : 'bite_slice_user_addresses_guest';
+    const STORAGE_KEY_ADDRESSES = telegramUser ? `iwteat_user_addresses_${telegramUser.id}` : 'iwteat_user_addresses_guest';
     // Favorited dishes and whole saved carts follow the same per-account scoping as addresses.
-    const STORAGE_KEY_FAVORITES = telegramUser ? `bite_slice_favorites_${telegramUser.id}` : 'bite_slice_favorites_guest';
-    const STORAGE_KEY_SAVED_CARTS = telegramUser ? `bite_slice_saved_carts_${telegramUser.id}` : 'bite_slice_saved_carts_guest';
+    const STORAGE_KEY_FAVORITES = telegramUser ? `iwteat_favorites_${telegramUser.id}` : 'iwteat_favorites_guest';
+    const STORAGE_KEY_SAVED_CARTS = telegramUser ? `iwteat_saved_carts_${telegramUser.id}` : 'iwteat_saved_carts_guest';
     // Cart is scoped per Telegram account the same way addresses are, and for
     // the same reason — this is what makes it safe to close the Mini App
     // right after an order (see submitFinalOrder()) without losing whatever
     // other restaurants' items are still sitting in the cart: they're saved
     // here and reloaded the next time this Mini App is opened.
-    const STORAGE_KEY_CART = telegramUser ? `bite_slice_user_cart_${telegramUser.id}` : 'bite_slice_user_cart_guest';
-    const PIZZA_CATEGORY_ID = 'cat-1'; // The original "Premium Pizza" category. New items added inside THIS
-                                        // category automatically get the standard crust/topping options below.
-                                        // Any other category — including newly created ones — starts blank.
+    const STORAGE_KEY_CART = telegramUser ? `iwteat_user_cart_${telegramUser.id}` : 'iwteat_user_cart_guest';
 
     // Deep-cloned so every item gets its own independent copy of the options (not a shared reference).
-    function getDefaultPizzaOptions() {
-        return JSON.parse(JSON.stringify({
-            singleChoiceTitle: 'Select Crust Type (Optional)',
-            singleChoices: [
-                { name: 'Cheese Crust', minSizeIndex: 1, prices: [0, 2500, 3000] },
-                { name: 'Cheese-in-Sausage Crust', minSizeIndex: 1, prices: [0, 3500, 4200] },
-                { name: 'Triple Crust', minSizeIndex: 1, prices: [0, 4500, 5500] }
-            ],
-            extrasTitle: 'Add Toppings',
-            extras: [
-                { name: 'Ham', prices: [1000, 1500, 2000] },
-                { name: 'Bacon', prices: [1200, 1700, 2200] },
-                { name: 'Pineapple', prices: [800, 1200, 1600] },
-                { name: 'Seafood', prices: [1800, 2400, 3000] },
-                { name: 'Sausage', prices: [1000, 1500, 2000] }
-            ]
-        }));
-    }
 
     let menuCategories = [];
     let activeCategoryName = '';
@@ -3194,13 +3157,11 @@ let homeBrowseCache = null;
     }
 
     function toggleHomeCategory(key) { homeCategory = (homeCategory === key) ? null : key; renderHomeBody(); }
-    function onHomeSearch(v) { homeQuery = v || ''; renderHomeBody(); }
     function clearHomeFilters() {
         homeCategory = null; homeQuery = '';
         const input = document.getElementById('home-search-input'); if (input) input.value = '';
         renderHomeBody();
     }
-    function toggleHomeSearch() { openSearchPage(); }
 
     /* ================= SEARCH PAGE ================= */
     let searchQuery = '';
@@ -3495,33 +3456,10 @@ let homeBrowseCache = null;
         } catch(e) {
             console.error("Error loading saved admin menu data", e);
         }
-        generateDefaultMenuData();
+        menuCategories = [];                 // nothing saved yet and no cached copy: an empty menu, never a made-up one
+        activeCategoryName = '';
     }
 
-    function generateDefaultMenuData() {
-        menuCategories = [
-            {
-                id: 'cat-1', name: 'Premium Pizza', icon: '⭐', sizeNames: ['Small', 'Medium', 'Large'],
-                items: [
-                    {
-                        id: 101, name: 'Cheesy Margherita', price: 8500, image: '', description: 'Classic delight with 100% real mozzarella cheese and fresh basil leaves.', rating: '4.9', time: '20-25 Min',
-                        // Sizes: names are always Small/Medium/Large; price is set per size.
-                        sizes: [{name: 'Small', price: 8500}, {name: 'Medium', price: 12500}, {name: 'Large', price: 16500}],
-
-                        // Single choice (radio) crust options — optional, toggleable, hidden on Small.
-                        // Multiple choice (checkbox) add-ons — price varies by size, aligned to sizes[].
-                        ...getDefaultPizzaOptions()
-                    }
-                ]
-            }
-        ];
-        activeCategoryName = menuCategories[0].name;
-        // This only runs when the server has no menu saved yet AND there's no local
-        // cache either (a brand new install). Cache it locally so this device has
-        // something to fall back to next time — but don't push it to the server;
-        // that's admin.html's job now, not the customer app's.
-        try { localStorage.setItem(`${STORAGE_KEY_MENU_DATA}_${currentRestaurantId}`, JSON.stringify(menuCategories)); } catch(e) {}
-    }
 
     /* ================= HOME RENDERING (Kept exactly identical) ================= */
     function renderTabs() {
@@ -4003,11 +3941,6 @@ let homeBrowseCache = null;
         refreshModalFavoriteHeart(dishId);
         if (document.getElementById('saved-view').classList.contains('active-view') && savedTabScope === 'favorites') renderSavedView();
     }
-    function removeFavorite(restaurantId, dishId) {
-        favorites = favorites.filter(f => !(f.restaurantId === restaurantId && f.dishId === dishId));
-        try { localStorage.setItem(STORAGE_KEY_FAVORITES, JSON.stringify(favorites)); } catch (e) {}
-        renderSavedView();
-    }
 
     /* ================= SAVED CARTS ================= */
     // Snapshots the current restaurant-cart's items under a title the customer
@@ -4150,28 +4083,14 @@ let homeBrowseCache = null;
 
     // Combines an item's own option groups with its category's shared groups —
     // category groups first, then the item's own, matching admin.html's order.
-    // Tolerant of both the current `optionGroups` shape and the older flat
-    // singleChoices/extras shape, for menus saved before this existed.
+    // The category's shared option groups (minus the ones this dish hides) followed by the dish's own.
     function getEffectiveGroups(dish) {
         const cat = getCategoryForDish(dish);
-        const catGroups = (cat && cat.optionGroups) || legacyGroupsFromCategory(cat);
-        const itemGroups = dish.optionGroups || legacyGroupsFromItem(dish);
+        const catGroups = (cat && cat.optionGroups) || [];
+        const itemGroups = dish.optionGroups || [];
         // Category groups this item has removed or replaced with its own version (admin.html: Item > options from category)
         const hidden = Array.isArray(dish.hiddenCategoryGroups) ? dish.hiddenCategoryGroups : [];
         return [...catGroups.filter(g => !hidden.includes(g.id)), ...itemGroups];
-    }
-    function legacyGroupsFromCategory(cat) {
-        if (!cat) return [];
-        const groups = [];
-        if ((cat.categorySingleOptions || []).length) groups.push({ id: '_legacy_cat_single', kind: 'single', title: 'Options', required: false, options: cat.categorySingleOptions });
-        if ((cat.categoryMultiOptions || []).length) groups.push({ id: '_legacy_cat_multi', kind: 'multi', title: 'Add-ons', required: false, options: cat.categoryMultiOptions });
-        return groups;
-    }
-    function legacyGroupsFromItem(dish) {
-        const groups = [];
-        if ((dish.singleChoices || []).length) groups.push({ id: '_legacy_item_single', kind: 'single', title: dish.singleChoiceTitle || 'Select Option', required: false, options: dish.singleChoices });
-        if ((dish.extras || []).length) groups.push({ id: '_legacy_item_multi', kind: 'multi', title: dish.extrasTitle || 'Add Extras', required: false, options: dish.extras });
-        return groups;
     }
 
     // Whether an option (single or multiple) should be shown for the currently selected size.
@@ -4285,9 +4204,6 @@ let homeBrowseCache = null;
         refreshModalInCartIndicator(dishId);
     }
 
-    function resetAllCardQtyZones() {
-        menuCategories.forEach(cat => cat.items.forEach(dish => refreshCardQtyZone(dish.id, false)));
-    }
 
     // Keeps the "already in your cart" pill on the item modal in sync — only touches the DOM
     // if the modal currently open is for this same dish.
@@ -4937,8 +4853,6 @@ let homeBrowseCache = null;
     const ETA_WINDOW_MIN = 10;
     const FAR_PIN_KM = 25;            // warn above this — probably a mis-placed pin
     const OSRM_URL = 'https://router.project-osrm.org/route/v1';   // public demo server: fine for testing, use your own OSRM for real traffic
-    // Same numbers as the server's DELIVERY_PRICING (the server sends them with /api/restaurant-info; these are only a fallback).
-    const DEFAULT_DELIVERY_PRICING = { baseFee: 1000, baseKm: 1, perKm: 500, round: 100, maxKm: 30 };
     const DEFAULT_MAP_CENTER = [19.75, 96.1];
     const restaurantEtaInfo = {};     // restaurantId -> { pin:[lat,lng]|null, busyMinutes, prepTime, at }
     const menuPrepCache = {};         // restaurantId -> { dishId: minutes }
@@ -4962,10 +4876,6 @@ let homeBrowseCache = null;
 
     // Delivery fee = base fee (covers the first baseKm) + perKm for each km after that, rounded UP to `round` MMK.
     // The distance is the ROAD distance from OSRM. The server works the same fee out itself and is the one that charges it.
-    function calcDeliveryFee(km, p) {
-        const raw = km <= p.baseKm ? p.baseFee : p.baseFee + (km - p.baseKm) * p.perKm;
-        return Math.ceil(raw / p.round - 1e-9) * p.round;
-    }
     // -> { fee, km, needsPin, loading }. fee === null means "can't say yet".
 // The server's fee answer for a pin + this restaurant: undefined = not asked yet, null = couldn't reach the server.
     function pinQuote(pin, restaurantId) { return pin && pin.quote && pin.quote.rid === restaurantId ? pin.quote.data : undefined; }
@@ -4979,25 +4889,20 @@ function deliveryFeeFor(restaurantId, pinOverride) {
 
         // The delivery partner's settings (fee per km, minimum, hub, surcharge) live on the server. The fee is an ESTIMATE kept
         // outside the food bill. Without a pin (some customers can't share a location) the estimate is the minimum fee.
-        if (info.serverFee) {
+        {
             const surOf = x => (x && x.amount > 0 ? x : null);
             if (!pin) return { fee: (info.minFee || 0) + (surOf(info.surcharge) ? info.surcharge.amount : 0), km: null, needsPin: false, loading: false, estimate: true, noPin: true, surcharge: surOf(info.surcharge) };
             const q = pinQuote(pin, restaurantId);
             if (q === undefined) return { fee: null, km: null, needsPin: false, loading: true };                                   // asking the server
             if (q === null) return { fee: null, km: null, needsPin: false, loading: false, zoneError: true };                      // the server couldn't be reached
-            if (q.configured !== false) {
+            {
                 if (q.closed) return { fee: null, km: null, needsPin: false, loading: false, closed: true, message: q.message };
                 if (q.deliverable === false) return { fee: null, km: null, needsPin: false, loading: false, outOfZone: true, message: q.message };
                 return { fee: q.fee, km: null, needsPin: false, loading: false, minApplied: q.minApplied, surcharge: surOf(q.surcharge) };
             }
         }
 
-        // The delivery partner hasn't saved fee settings yet: the old distance-based fee.
-        const p = info.pricing || DEFAULT_DELIVERY_PRICING;
-        if (!info.pin) return { fee: p.baseFee, km: null, needsPin: false, loading: false };    // the restaurant hasn't pinned itself: flat minimum
-        if (!pin) return { fee: null, km: null, needsPin: true, loading: false };               // nothing to measure to yet
-        if (pin.km == null) return { fee: null, km: null, needsPin: false, loading: true };     // road distance still being worked out
-        return { fee: calcDeliveryFee(pin.km, p), km: pin.km, needsPin: false, loading: false };
+        return { fee: null, km: null, needsPin: false, loading: false };
     }
 
     /* ---------- the customer's pin: which zone is it in, how far by road ---------- */
@@ -5021,7 +4926,7 @@ async function lookupQuote(restaurantId, lat, lng) {       // -> the server's fe
 function ensureDeliveryPinData(restaurantId) {
         const pin = deliveryPin, info = restaurantEtaInfo[restaurantId] || {};
         if (!pin || deliveryMethod === 'pickup' || !info.at) return;
-        if (info.serverFee && pinQuote(pin, restaurantId) === undefined && !pin.quoteBusy) {
+        if (pinQuote(pin, restaurantId) === undefined && !pin.quoteBusy) {
             pin.quoteBusy = true;
             lookupQuote(restaurantId, pin.lat, pin.lng).then(q => { pin.quote = { rid: restaurantId, data: q }; pin.quoteBusy = false; if (deliveryPin === pin) rerenderDelivery(); });
         }
@@ -5051,7 +4956,7 @@ function retryZone() { if (deliveryPin) { deliveryPin.quote = undefined; deliver
         etaInfoLoading[restaurantId] = true;
         fetch(`${SERVER_URL}/api/restaurant-info?restaurant=${encodeURIComponent(restaurantId)}`, { cache: 'no-store' })
             .then(r => r.json())
-            .then(info => { restaurantEtaInfo[restaurantId] = { pin: parseMapPin(info.locationPin), busyMinutes: +info.busyMinutes || 0, prepTime: info.prepTime || '', pricing: info.deliveryPricing || null, serverFee: info.deliveryFeeMode === 'server', feeInTotal: info.deliveryFeeInTotal === true, open: info.deliveryOpen !== false, closedMsg: info.deliveryClosedMessage || '', minFee: info.deliveryMinFee, surcharge: info.deliverySurcharge || null, at: Date.now() }; })
+            .then(info => { restaurantEtaInfo[restaurantId] = { pin: parseMapPin(info.locationPin), busyMinutes: +info.busyMinutes || 0, prepTime: info.prepTime || '', feeInTotal: info.deliveryFeeInTotal === true, open: info.deliveryOpen !== false, closedMsg: info.deliveryClosedMessage || '', minFee: info.deliveryMinFee, surcharge: info.deliverySurcharge || null, at: Date.now() }; })
             .catch(() => { restaurantEtaInfo[restaurantId] = Object.assign({ pin: null, busyMinutes: 0, prepTime: '' }, cur, { at: Date.now() }); })
             .finally(() => {
                 etaInfoLoading[restaurantId] = false;
@@ -5148,7 +5053,6 @@ function etaSectionHtml(restaurantId) {
         const addr = deliveryPin && deliveryPin.addrId ? savedAddresses.find(a => a.id === deliveryPin.addrId) : null;
         const small = [
             addr ? `${addr.label} pin` : null,
-            info.serverFee || f.km == null ? null : `${f.km.toFixed(1)} km by road`,
             info.feeInTotal ? 'estimate' : 'estimate · not in your total',
             surText,
             info.busyMinutes > 0 ? `busy +${info.busyMinutes} min` : null,
@@ -5335,24 +5239,23 @@ function updatePinPreview() {
         }
         if (info.pin && pinDraft.km == null) scheduleRoute();      // road distance is used for the arrival time
         if (info.open === false) { btn.disabled = true; box0(`<b style="color:#B42318;">Delivery is closed right now</b>${small(escPay(String(info.closedMsg || '').replace(/^Delivery is closed right now\.\s*/, '') || 'You can still order Self-pick up.'))}`); return; }
-        if (info.serverFee) {
+        {
             const q = pinQuote(pinDraft, activeCartRestaurantId);
             if (q === undefined) { btn.disabled = true; box0('<b>Working out your delivery fee…</b>'); scheduleQuote(); return; }
             if (q === null) { btn.disabled = true; box0(`<b>Couldn't work out the delivery fee</b>${small('Check your connection, then move the pin a little to try again.')}`); return; }
-            if (q.configured !== false && q.deliverable === false) {
+            if (q.deliverable === false) {
                 btn.disabled = true;
                 box0(`<b style="color:#B42318;">We can't deliver here</b>${small(escPay(q.message || 'Move the pin, or choose Self-pick up.'))}`);
                 return;
             }
-        } else if (info.pin && pinDraft.km == null) { btn.disabled = true; box0('<b>Calculating road distance…</b>'); return; }
+        }
         btn.disabled = false;
         const items = cartItems.filter(i => i.restaurantId === activeCartRestaurantId);
         const e = computeEta(activeCartRestaurantId, items, 'delivery', pinDraft);
         const df = deliveryFeeFor(activeCartRestaurantId, pinDraft);
         const feeNote = info.feeInTotal ? 'This is an estimate and it is added to your total.' : 'This is an estimate. It is not in your total — you pay the final fee to the rider.';
         const surNote = df.surcharge ? ` Includes a ${df.surcharge.kind === 'rain' ? 'rain' : 'busy'} surcharge of ${Number(df.surcharge.amount).toLocaleString('en-US')} MMK.` : '';
-        const dist = !info.serverFee && e.source === 'pin' ? `${e.roadKnown ? '' : 'about '}${e.km.toFixed(1)} km by road · ${e.travel} min by bike · ` : '';
-        box0(`<b>Estimated delivery fee ${Number(df.fee).toLocaleString('en-US')} MMK · ${e.text}</b>${small(`${dist}${feeNote}${surNote}`)}`);
+        box0(`<b>Estimated delivery fee ${Number(df.fee).toLocaleString('en-US')} MMK · ${e.text}</b>${small(`${feeNote}${surNote}`)}`);
     }
 function confirmPin() {
         if (!pinDraft) return;
@@ -5518,7 +5421,7 @@ function removePin() {
     // App Startup Entry Point
 
     /* ================= DEEP LINK (shared on TikTok / Facebook / anywhere) =================
-       https://t.me/assichit_bot/tgipizza?startapp=pizza_supreme  ->  start_param = "pizza_supreme"
+       https://t.me/iwteat_bot/order?startapp=my_restaurant  ->  start_param = "my_restaurant"
        The ID is the owner-chosen Restaurant ID. The server turns it into the real restaurant and only
        answers for restaurants that are live, so a link to an unpublished one just lands on the home page. */
     function readStartParam() {
