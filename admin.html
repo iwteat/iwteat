@@ -905,6 +905,17 @@
   @media (prefers-reduced-motion: reduce) {
     * { transition: none !important; animation: none !important; }
   }
+  #apply-form-state { overflow-y: auto; min-height: 0; }
+  #apply-form-state > * { flex-shrink: 0; }
+  .ax-h { font-size: 15px; margin: 20px 0 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+  .ax-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .ax-mapwrap { position: relative; margin-bottom: 12px; }
+  #ax-map { height: 200px; border-radius: 12px; z-index: 0; }
+  .ax-mapwrap i { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -90%); font-size: 30px; pointer-events: none; }
+  .ax-photo { min-height: 110px; border: 1.5px dashed var(--line); border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 8px; background: center/cover; }
+  .ax-photo.done span { background: var(--paper); border-radius: 6px; padding: 2px 6px; }
+  .ax-check { display: flex; gap: 8px; margin: 14px 0; font-size: 12.5px; }
+  .ax-check input { width: auto; flex-shrink: 0; }
 </style>
 </head>
 <body>
@@ -942,6 +953,27 @@
         <label><span data-i18n="f.address">Restaurant address</span><span class="field-tag" data-i18n="tag.required">Required</span></label>
         <textarea id="apply-address" maxlength="200" placeholder="Street, township, city" data-i18n-placeholder="ph.addrSettings"></textarea>
       </div>
+            <h3 class="ax-h"><span data-i18n="ax.h.you">About you</span></h3>
+      <div class="field"><label><span data-i18n="ax.ownerName">Owner’s full name</span></label><input id="ax-ownerName" type="text" maxlength="80"></div>
+      <div class="field"><label><span data-i18n="ax.contactName">Second contact (e.g. manager)</span></label><input id="ax-contactName" type="text" maxlength="80"></div>
+      <div class="field"><label><span data-i18n="ax.contactPhone">Their phone number</span></label><input id="ax-contactPhone" type="tel" maxlength="20"></div>
+      <h3 class="ax-h"><span data-i18n="ax.h.shop">Your shop</span></h3>
+      <div class="field"><label><span data-i18n="ax.businessType">Business type</span></label><select id="ax-businessType"><option>Restaurant</option><option>Tea shop</option><option>Cafe</option><option>Bakery</option><option>Home kitchen</option><option>Street stall</option></select></div>
+      <div class="field"><label><span data-i18n="ax.foodType">Food type (e.g. Shan noodles)</span></label><input id="ax-foodType" type="text" maxlength="80"></div>
+      <div class="ax-row">      <div class="field"><label><span data-i18n="ax.openingTime">Opens</span></label><input id="ax-openingTime" type="time"></div>
+      <div class="field"><label><span data-i18n="ax.closingTime">Closes</span></label><input id="ax-closingTime" type="time"></div>
+</div>
+      <div class="field"><label><span data-i18n="ax.prepMinutes">Usual preparation time (minutes)</span></label><input id="ax-prepMinutes" type="number" min="1" max="240" inputmode="numeric"></div>
+      <p><span data-i18n="ax.pin">Move the map so the pin is on your shop</span></p><div class="ax-mapwrap"><div id="ax-map"></div><i>📍</i></div>
+      <div class="field"><label><span data-i18n="ax.facebook">Facebook page (optional)</span></label><input id="ax-facebook" type="url" maxlength="200"></div>
+      <h3 class="ax-h"><span data-i18n="ax.h.pay">Where we pay you</span></h3>
+      <div class="field"><label><span data-i18n="ax.payoutMethod">Payout method</span></label><select id="ax-payoutMethod"><option>KBZPay</option><option>WavePay</option></select></div>
+      <div class="field"><label><span data-i18n="ax.payoutNumber">KBZPay or WavePay number</span></label><input id="ax-payoutNumber" type="tel" maxlength="20"></div>
+      <div class="field"><label><span data-i18n="ax.payoutName">Account holder’s name</span></label><input id="ax-payoutName" type="text" maxlength="80"></div>
+      <h3 class="ax-h"><span data-i18n="ax.h.photo">Photos</span></h3>
+      <div class="ax-row"><label class="ax-photo" id="ax-box-shopPhoto"><input type="file" accept="image/*" hidden onchange="applyPhoto('shopPhoto',this)"><span data-i18n="ax.shopPhoto">Shopfront photo</span><b></b></label><label class="ax-photo" id="ax-box-dishPhoto"><input type="file" accept="image/*" hidden onchange="applyPhoto('dishPhoto',this)"><span data-i18n="ax.dishPhoto">Signature dish photo</span><b></b></label></div>
+      <label class="ax-check"><input type="checkbox" id="ax-accept"><span data-i18n="ax.accept">I accept the Terms (restaurant section) and Privacy Policy, and I have the rights to these photos.</span></label>
+      <div id="ax-links"></div>
       <div class="setup-spacer"></div>
       <div id="apply-error"></div>
       <button class="btn btn-primary btn-wide" id="apply-submit" onclick="submitApplication()" data-i18n="apply.submit">Submit Application</button>
@@ -2325,6 +2357,44 @@
   let currentLang = 'en';
   try { const saved = localStorage.getItem(LANG_KEY); if (saved === 'my' || saved === 'en') currentLang = saved; } catch (e) {}
 
+  Object.assign(I18N.en, {"ax.h.you": "About you", "ax.h.shop": "Your shop", "ax.h.pay": "Where we pay you", "ax.h.photo": "Photos", "ax.ownerName": "Owner’s full name", "ax.contactName": "Second contact (e.g. manager)", "ax.contactPhone": "Their phone number", "ax.businessType": "Business type", "ax.foodType": "Food type (e.g. Shan noodles)", "ax.openingTime": "Opens", "ax.closingTime": "Closes", "ax.prepMinutes": "Usual preparation time (minutes)", "ax.pin": "Move the map so the pin is on your shop", "ax.payoutMethod": "Payout method", "ax.payoutNumber": "KBZPay or WavePay number", "ax.payoutName": "Account holder’s name", "ax.facebook": "Facebook page (optional)", "ax.shopPhoto": "Shopfront photo", "ax.dishPhoto": "Signature dish photo", "ax.accept": "I accept the Terms (restaurant section) and Privacy Policy, and I have the rights to these photos.", "ax.errAll": "Please fill every field, add both photos, set the map pin and tick the box."});
+  Object.assign(I18N.my, {"ax.h.you": "သင့်အချက်အလက်", "ax.h.shop": "သင့်ဆိုင်", "ax.h.pay": "ငွေလက်ခံမည့်အကောင့်", "ax.h.photo": "ဓာတ်ပုံများ", "ax.ownerName": "ပိုင်ရှင်အမည်အပြည့်အစုံ", "ax.contactName": "ဒုတိယဆက်သွယ်ရန်သူ (ဥပမာ မန်နေဂျာ)", "ax.contactPhone": "၎င်း၏ဖုန်းနံပါတ်", "ax.businessType": "လုပ်ငန်းအမျိုးအစား", "ax.foodType": "အစားအစာအမျိုးအစား (ဥပမာ ရှမ်းခေါက်ဆွဲ)", "ax.openingTime": "ဖွင့်ချိန်", "ax.closingTime": "ပိတ်ချိန်", "ax.prepMinutes": "ပြင်ဆင်ချိန် (မိနစ်)", "ax.pin": "Pin သည် သင့်ဆိုင်ပေါ်ရောက်အောင် မြေပုံကိုရွှေ့ပါ", "ax.payoutMethod": "ငွေလက်ခံနည်း", "ax.payoutNumber": "KBZPay သို့မဟုတ် WavePay နံပါတ်", "ax.payoutName": "အကောင့်ပိုင်ရှင်အမည်", "ax.facebook": "Facebook စာမျက်နှာ (ရှိလျှင်)", "ax.shopPhoto": "ဆိုင်ရှေ့ဓာတ်ပုံ", "ax.dishPhoto": "အထူးဟင်းပွဲဓာတ်ပုံ", "ax.accept": "စည်းကမ်းချက်များ (စားသောက်ဆိုင်ကဏ္ဍ) နှင့် ကိုယ်ရေးအချက်အလက်မူဝါဒကို လက်ခံပြီး ဤဓာတ်ပုံများကို သုံးခွင့်ရှိပါသည်။", "ax.errAll": "အချက်အားလုံးဖြည့်ပါ၊ ဓာတ်ပုံနှစ်ပုံထည့်ပါ၊ မြေပုံ pin ချပြီး အမှန်ခြစ်ပါ။"});
+  const TERMS_URL = '', PRIVACY_URL = '';   // paste your published document links here
+  const AX_KEYS = ['ownerName','contactName','contactPhone','businessType','foodType','openingTime','closingTime','prepMinutes','facebook','payoutMethod','payoutNumber','payoutName'];
+  const axPhotos = {};
+  let axMap = null, axPin = null;
+  function axShowPhoto(k, url) {
+    axPhotos[k] = url;
+    const box = document.getElementById('ax-box-' + k);
+    box.style.backgroundImage = `url("${url}")`; box.classList.add('done'); box.querySelector('b').textContent = '✓';
+  }
+  async function applyPhoto(k, input) {
+    if (!input.files[0]) return;
+    const note = document.querySelector('#ax-box-' + k + ' b');
+    note.textContent = tr('upload.uploading');
+    try {
+      const fd = new FormData();
+      fd.append('file', input.files[0]); fd.append('upload_preset', CLOUDINARY_UPLOAD_PRESET);
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!data.secure_url) throw new Error();
+      axShowPhoto(k, data.secure_url);
+    } catch (e) { note.textContent = '⚠️ ' + tr('gate.serverError'); }
+  }
+  function initApply(application) {
+    const d = (application && application.details) || {};
+    AX_KEYS.forEach(k => { if (d[k]) document.getElementById('ax-' + k).value = d[k]; });
+    ['shopPhoto', 'dishPhoto'].forEach(k => { if (d[k]) axShowPhoto(k, d[k]); });
+    if (application) { document.getElementById('apply-name').value = application.restaurantName; document.getElementById('apply-phone').value = application.phone; document.getElementById('apply-address').value = application.address; }
+    document.getElementById('ax-links').innerHTML = [['Terms', TERMS_URL], ['Privacy Policy', PRIVACY_URL]].filter(x => x[1]).map(x => `<a href="${x[1]}" target="_blank">${x[0]}</a>`).join(' | ');
+    if (!axMap) {
+      axMap = L.map('ax-map').setView(d.lat ? [d.lat, d.lng] : [20.7888, 97.0337], d.lat ? 17 : 13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(axMap);
+      if (d.lat) axPin = { lat: d.lat, lng: d.lng };
+      axMap.on('dragend zoomend', () => { const p = axMap.getCenter(); axPin = { lat: p.lat, lng: p.lng }; });
+    }
+    axMap.invalidateSize();
+  }
   function tr(key, vars) {
     let str = (I18N[currentLang] && I18N[currentLang][key]);
     if (str === undefined) str = I18N.en[key];
@@ -2564,6 +2634,7 @@
       card.innerHTML = `<small>${tr('apply.sent')}</small><b>${escapeHtml(application.restaurantName)}</b><br>${escapeHtml(application.phone)}<br>${escapeHtml(application.address)}`;
       wait.style.display = 'flex';
     } else {
+      setTimeout(() => initApply(application), 50);
       const declined = !!(application && application.status === 'rejected');     // a declined applicant can fix the details and try again
       if (application) {
         document.getElementById('apply-name').value = application.restaurantName || '';
@@ -2587,6 +2658,10 @@
     if (name.length < 2) { errEl.textContent = tr('apply.errName'); return; }
     if (!/^\+?[0-9][0-9 \-()]{5,19}$/.test(phone)) { errEl.textContent = tr('apply.errPhone'); return; }
     if (address.length < 5) { errEl.textContent = tr('apply.errAddress'); return; }
+    const details = {};
+    AX_KEYS.forEach(k => details[k] = document.getElementById('ax-' + k).value.trim());
+    Object.assign(details, axPhotos, axPin, { accepted: document.getElementById('ax-accept').checked });
+    if (AX_KEYS.some(k => k !== 'facebook' && !details[k]) || !details.shopPhoto || !details.dishPhoto || !details.lat || !details.accepted) { errEl.textContent = tr('ax.errAll'); return; }
     errEl.textContent = '';
     applyBusy = true;
     const btn = document.getElementById('apply-submit');
@@ -2595,7 +2670,7 @@
       const res = await fetch(`${API_BASE}/api/admin/apply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ initData: tg.initData, restaurantName: name, phone, address })
+        body: JSON.stringify({ initData: tg.initData, restaurantName: name, phone, address, details })
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.success) { tg?.HapticFeedback?.notificationOccurred('success'); showApplyGate(data.application); }
