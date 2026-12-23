@@ -431,6 +431,7 @@ const NAV = [
   { group: 'Dashboard' },
   { id: 'overview', label: 'Overview', icon: 'overview' },
   { group: 'Marketplace' },
+  { id: 'applications', label: 'Applications', icon: 'store' },
   { id: 'restaurants', label: 'Restaurants', icon: 'store', count: 'restaurants' },
   { id: 'orders', label: 'Orders', icon: 'orders' },
   { id: 'users', label: 'Customers', icon: 'users', count: 'users' },
@@ -647,6 +648,28 @@ Object.assign(ACT, {
 /* =========================================================================================================
    RESTAURANTS
    ========================================================================================================= */
+let APP_FILTER = 'pending';
+TABS.applications = { title: 'Applications', async render() {
+  const all = (await api('/api/dev/applications')).applications;
+  const list = all.filter(a => a.status === APP_FILTER);
+  const row = (k, v) => `<div><b>${k}:</b> ${esc(v || '-')}</div>`;
+  const link = (label, url) => /^https?:\/\//i.test(url || '') ? `<a href="${esc(url)}" target="_blank" rel="noopener">${label}</a> ` : '';
+  const card = a => {
+    const d = a.details || {};
+    const mismatch = d.payoutName && d.payoutName.trim().toLowerCase() !== (d.ownerName || '').trim().toLowerCase();
+    return `<div class="card" style="padding:16px;margin-bottom:12px"><h2>${esc(a.restaurantName)}</h2>
+      ${row('Owner', d.ownerName)}${row('Phone', a.phone)}${row('Second contact', [d.contactName, d.contactPhone].filter(Boolean).join(', '))}${row('Address', a.address)}
+      ${row('Type', [d.businessType, d.foodType].filter(Boolean).join(', '))}${row('Hours', d.openingTime && d.openingTime + ' to ' + d.closingTime)}${row('Prep time', d.prepMinutes && d.prepMinutes + ' min')}
+      ${row('Payout', d.payoutNumber && `${d.payoutMethod} ${d.payoutNumber} (${d.payoutName})`)}${mismatch ? '<div style="color:#b45309">Account name differs from owner name</div>' : ''}
+      ${row('Terms accepted', d.acceptedAt && new Date(d.acceptedAt * 1000).toLocaleString())}${row('Telegram', a.username ? '@' + a.username : a.telegramId)}
+      <div>${link('Facebook', d.facebook)}${d.lat ? link('Map', `https://www.openstreetmap.org/?mlat=${d.lat}&mlon=${d.lng}#map=17/${d.lat}/${d.lng}`) : ''}${link('Shopfront photo', d.shopPhoto)}${link('Dish photo', d.dishPhoto)}</div></div>`;
+  };
+  $('#content').innerHTML = pageHead('Applications', 'Approve or decline from the Telegram message.') +
+    `<div class="tabs">${['pending', 'approved', 'rejected'].map(s => `<button class="tab ${s === APP_FILTER ? 'active' : ''}" data-act="app-filter" data-status="${s}">${s === 'rejected' ? 'Declined' : s[0].toUpperCase() + s.slice(1)} (${all.filter(a => a.status === s).length})</button>`).join('')}</div>` +
+    (list.map(card).join('') || '<p>No applications here.</p>');
+} };
+ACT['app-filter'] = d => { APP_FILTER = d.status; go('applications', { fromHash: true }); };
+
 TABS.restaurants = { title: 'Restaurants', async render() {
   await ensureRestaurants(true); await ensureServices(); setCount('restaurants', S.restaurants.length);
   $('#content').innerHTML = pageHead('Restaurants', 'Approved restaurants on the marketplace.',
