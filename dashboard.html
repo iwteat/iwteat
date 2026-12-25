@@ -433,7 +433,7 @@ const NAV = [
   { group: 'Marketplace' },
   { id: 'applications', label: 'Applications', icon: 'store' },
   { id: 'restaurants', label: 'Restaurants', icon: 'store', count: 'restaurants' },
-  { id: 'orders', label: 'Orders', icon: 'orders' },
+  { id: 'orders', label: 'Orders', icon: 'orders', count: 'orders', alert: true },
   { id: 'users', label: 'Customers', icon: 'users', count: 'users' },
   { group: 'Delivery' },
   { id: 'delivery', label: 'Delivery Services', icon: 'truck', count: 'services' },
@@ -724,13 +724,66 @@ Object.assign(ACT, {
    ========================================================================================================= */
 const settlementBadge = o => !(o.status === 'delivered' && o.settlementStatus) ? '<span class="faint">—</span>' :
   o.settlementStatus === 'settled' ? `<span class="badge good">Settled · ${esc(o.settlementBatchId || '')}</span>` : o.settlementStatus === 'requested' ? `<span class="badge info">Requested · ${esc(o.settlementBatchId || '')}</span>` : '<span class="badge">Unsettled</span>';
+/* Minutes before an order turns amber, then red. Change these to suit your town. */
+const LIMITS = { payment_pending: [3, 8], restaurant_pending: [5, 10], awaiting_rider: [10, 20], rider_assigned: [40, 60], pickup: [10, 30] };
+const STEP = { payment_pending: 'Needs your approval', restaurant_pending: 'Restaurant has not answered', awaiting_rider: 'No delivery partner yet', rider_assigned: 'Delivery not finished' };
+let CUR = [], SKEW = 0, LATE_ONLY = false;
+function urgency(o) {
+  const now = Date.now() / 1000 + SKEW, pickup = o.isPickup && o.status === 'awaiting_rider';
+  const from = pickup ? (o.prepEndsAt || o.since) : o.since;
+  const mins = Math.max(0, Math.floor((now - (from || now)) / 60)), [amber, red] = LIMITS[pickup ? 'pickup' : o.status];
+  return { mins, level: mins >= red ? 2 : mins >= amber ? 1 : 0, pickup };
+}
+async function loadCurrent() {
+  const r = await api('/api/dev/orders/current'); CUR = r.orders; SKEW = r.now - Date.now() / 1000;
+  setCount('orders', CUR.filter(o => urgency(o).level === 2).length);
+}
+async function drawCurrent() {
+  await loadCurrent();
+  const list = CUR.map(o => ({ o, u: urgency(o) })).filter(x => !LATE_ONLY || x.u.level).sort((a, b) => b.u.level - a.u.level || b.u.mins - a.u.mins);
+  const btn = (o, action, label) => `<button class="btn sm" data-act="ord-do" data-id="${esc(o.orderId)}" data-do="${action}">${label}</button>`;
+  $('#content').innerHTML = pageHead('Current orders', 'Every unfinished order, most urgent first. Refreshes every 30 seconds.') +
+    `<div class="tabs"><button class="tab" data-act="ord-view" data-view="all">All orders</button><button class="tab active">Current (${CUR.length})</button></div>
+     <label style="display:block;margin:8px 0"><input type="checkbox" id="late-only" ${LATE_ONLY ? 'checked' : ''}> Only orders needing attention</label>` +
+    (list.map(({ o, u }) => {
+      const color = ['#16a34a', '#d97706', '#dc2626'][u.level], s = o.status;
+      return `<div class="card" style="padding:14px;margin-bottom:10px;border-left:6px solid ${color}">
+        <b class="mono">${esc(o.orderId)}</b> ${statusBadge(s)} <b style="color:${color}">${['On time', 'Slow', 'Overdue'][u.level]}, ${u.mins} min</b>
+        <div>${u.pickup ? (o.readyAt ? 'Waiting for customer pickup' : 'Self pick-up being prepared') : STEP[s]}</div>
+        <div class="small faint">${esc(restaurantLabel(o))} | ${esc(o.customer)} (${esc(o.customerId)}) | ${fmtMoney(o.total)} | ${esc(o.payment || '')}${o.riderName ? ' | ' + esc(o.riderName) : ''}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+        ${s === 'payment_pending' ? btn(o, 'approve', 'Approve') + btn(o, 'reject', 'Reject') : ''}
+        ${s === 'restaurant_pending' ? btn(o, 'remind', 'Remind restaurant') : ''}
+        ${!o.isPickup && (s === 'awaiting_rider' || s === 'rider_assigned') ? btn(o, 'resend_offer', 'Send delivery offer again') : ''}
+        ${s === 'rider_assigned' || u.pickup ? btn(o, 'delivered', 'Mark completed') : ''}
+        ${btn(o, 'cancel', 'Cancel order')}</div></div>`;
+    }).join('') || '<div class="card"><div class="empty"><b>Nothing needs you</b>No unfinished orders match.</div></div>');
+  $('#late-only').onchange = e => { LATE_ONLY = e.target.checked; drawCurrent(); };
+}
+ACT['ord-view'] = d => { S.ordView = d.view; go('orders', { fromHash: true }); };
+ACT['ord-do'] = async d => {
+  let reason = '';
+  if (d.do === 'cancel' || d.do === 'reject') {
+    reason = await ui.prompt({ title: `${d.do === 'cancel' ? 'Cancel' : 'Reject'} ${d.id}`, message: 'The customer (and restaurant, if it has the order) will see this reason.', confirmText: 'Send reason', required: true });
+    if (!reason) return;
+  } else if (!(await ui.confirm({ title: d.id, message: { approve: 'Payment checked? Send this order to the restaurant.', remind: 'Send the restaurant a reminder?', resend_offer: 'Offer this delivery again? Any assigned partner is removed.', delivered: 'Mark this order as completed?' }[d.do] }))) return;
+  try { await post('/api/dev/orders/action', { orderId: d.id, action: d.do, reason }); ui.toast('Done'); }
+  finally { await drawCurrent(); }
+};
+setInterval(() => {
+  if (!DEV_KEY || document.hidden) return;
+  if (TAB === 'orders' && S.ordView === 'current') { if (!document.activeElement || document.activeElement.tagName !== 'TEXTAREA') drawCurrent().catch(() => {}); }
+  else loadCurrent().catch(() => {});
+}, 30000);
+
 TABS.orders = { title: 'Orders', async render() {
+  if (S.ordView === 'current') { await ensureRestaurants(); return drawCurrent(); }
   await Promise.all([ensureRestaurants(), ensureServices()]);
   const f = S.orderFilter, statuses = Object.keys(STATUS);
   $('#content').innerHTML = pageHead('Orders', 'The latest 100 orders. Assign a delivery partner to orders that are still being handled.', `<button class="btn" data-act="refresh">${icon('refresh', 'sm')}Refresh</button>`) + `
     <div class="card"><div class="toolbar">${searchBox('ord-q', f.q, 'Search order ID or restaurant')}
       <select class="select" id="ord-status"><option value="">All statuses</option>${statuses.map(s => `<option value="${s}" ${f.status === s ? 'selected' : ''}>${esc(STATUS[s][0])}</option>`).join('')}</select>
-      <select class="select" id="ord-service"><option value="">All delivery partners</option><option value="none" ${f.service === 'none' ? 'selected' : ''}>Unassigned</option>${S.services.map(s => `<option value="${esc(s.id)}" ${f.service === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
+      <button class="btn" data-act="ord-view" data-view="current">Current orders</button><select class="select" id="ord-service"><option value="">All delivery partners</option><option value="none" ${f.service === 'none' ? 'selected' : ''}>Unassigned</option>${S.services.map(s => `<option value="${esc(s.id)}" ${f.service === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
     <div class="table-wrap"><table><thead><tr><th>Order</th><th>Restaurant</th><th class="hide-md">Customer</th><th>Delivery</th><th>Status</th><th>Total</th><th class="hide-md">Settlement</th><th></th></tr></thead><tbody id="ord-rows"><tr><td colspan="8" class="loading">Loading…</td></tr></tbody></table></div></div>`;
   $('#ord-status').onchange = e => { f.status = e.target.value; loadOrders(); }; $('#ord-service').onchange = e => { f.service = e.target.value; loadOrders(); };
   $('#ord-q').addEventListener('input', debounce(e => { f.q = e.target.value; drawOrders(); }, 120)); await loadOrders();
