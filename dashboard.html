@@ -729,7 +729,7 @@ const LIMITS = { payment_pending: [3, 8], restaurant_pending: [5, 10], awaiting_
 const STEP = { payment_pending: 'Needs your approval', restaurant_pending: 'Restaurant has not answered', awaiting_rider: 'No delivery partner yet', rider_assigned: 'Delivery not finished' };
 let CUR = [], SKEW = 0, LATE_ONLY = false;
 function urgency(o) {
-  const now = Date.now() / 1000 + SKEW, pickup = o.isPickup && o.status === 'awaiting_rider';
+  const now = Date.now() / 1000 + SKEW, pickup = o.status === 'awaiting_rider' && (o.isPickup || o.offerPending);
   const from = pickup ? (o.prepEndsAt || o.since) : o.since;
   const mins = Math.max(0, Math.floor((now - (from || now)) / 60)), [amber, red] = LIMITS[pickup ? 'pickup' : o.status];
   return { mins, level: mins >= red ? 2 : mins >= amber ? 1 : 0, pickup };
@@ -749,17 +749,22 @@ async function drawCurrent() {
       const color = ['#16a34a', '#d97706', '#dc2626'][u.level], s = o.status;
       return `<div class="card" style="padding:14px;margin-bottom:10px;border-left:6px solid ${color}">
         <b class="mono">${esc(o.orderId)}</b> ${statusBadge(s)} <b style="color:${color}">${['On time', 'Slow', 'Overdue'][u.level]}, ${u.mins} min</b>
-        <div>${u.pickup ? (o.readyAt ? 'Waiting for customer pickup' : 'Self pick-up being prepared') : STEP[s]}</div>
+        <div>${u.pickup ? (o.offerPending ? 'Preparing, delivery offer not sent yet' : o.readyAt ? 'Waiting for customer pickup' : 'Self pick-up being prepared') : STEP[s]}</div>
         <div class="small faint">${esc(restaurantLabel(o))} | ${esc(o.customer)} (${esc(o.customerId)}) | ${fmtMoney(o.total)} | ${esc(o.payment || '')}${o.riderName ? ' | ' + esc(o.riderName) : ''}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
         ${s === 'payment_pending' ? btn(o, 'approve', 'Approve') + btn(o, 'reject', 'Reject') : ''}
         ${s === 'restaurant_pending' ? btn(o, 'remind', 'Remind restaurant') : ''}
         ${!o.isPickup && (s === 'awaiting_rider' || s === 'rider_assigned') ? btn(o, 'resend_offer', 'Send delivery offer again') : ''}
-        ${s === 'rider_assigned' || u.pickup ? btn(o, 'delivered', 'Mark completed') : ''}
-        ${btn(o, 'cancel', 'Cancel order')}</div></div>`;
+        ${s === 'rider_assigned' || (u.pickup && o.isPickup) ? btn(o, 'delivered', 'Mark completed') : ''}
+        ${btn(o, 'cancel', 'Cancel order')}<button class="btn sm" data-act="ord-log" data-id="${esc(o.orderId)}">History</button></div></div>`;
     }).join('') || '<div class="card"><div class="empty"><b>Nothing needs you</b>No unfinished orders match.</div></div>');
   $('#late-only').onchange = e => { LATE_ONLY = e.target.checked; drawCurrent(); };
 }
+ACT['ord-log'] = async d => {
+  const r = await api('/api/dev/orders/history?orderId=' + encodeURIComponent(d.id));
+  const lines = r.history.map(([at, step]) => `${new Date(at * 1000).toLocaleString()}: ${step.replace(/_/g, ' ')}`).join(' → ');
+  await ui.confirm({ title: `History of ${d.id}`, message: (lines || 'No history recorded for this order.') + (r.reason ? ` | Reason (${r.cancelledBy}): ${r.reason}` : ''), confirmText: 'Close' });
+};
 ACT['ord-view'] = d => { S.ordView = d.view; go('orders', { fromHash: true }); };
 ACT['ord-do'] = async d => {
   let reason = '';
@@ -798,7 +803,7 @@ function drawOrders() {
     const canAssign = !o.isPickup && !(FINAL.includes(o.status) && o.deliveryServiceId) && !['payment_pending', 'payment_failed', 'order_rejected', 'user_canceled'].includes(o.status);
     return `<tr><td class="mono">${esc(o.orderId)}<div class="faint small">${fmtDate(o.createdAt)}</div></td><td>${esc(restaurantLabel(o))}</td><td class="mono hide-md">${o.userTelegramId ?? '—'}</td>
     <td>${deliveryCell(o)}</td><td>${statusBadge(o.status)}</td><td class="mono">${fmtMoney(o.total)}</td><td class="hide-md">${settlementBadge(o)}</td>
-    <td class="actions">${canAssign ? `<button class="btn sm" data-act="assign" data-id="${esc(o.orderId)}">${o.deliveryServiceId ? 'Change' : 'Assign'}</button>` : ''}</td></tr>`; }).join('') : emptyRow(8, 'No orders match', 'Try another filter.');
+    <td class="actions"><button class="btn sm" data-act="ord-log" data-id="${esc(o.orderId)}">History</button> ${canAssign ? `<button class="btn sm" data-act="assign" data-id="${esc(o.orderId)}">${o.deliveryServiceId ? 'Change' : 'Assign'}</button>` : ''}</td></tr>`; }).join('') : emptyRow(8, 'No orders match', 'Try another filter.');
 }
 Object.assign(ACT, { assign: d => {
   const o = S.orders.find(x => x.orderId === d.id); if (!o) return; const active = S.services.filter(s => s.isActive);
