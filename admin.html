@@ -916,6 +916,7 @@
   .ax-photo.done span { background: var(--paper); border-radius: 6px; padding: 2px 6px; }
   .ax-check { display: flex; gap: 8px; margin: 14px 0; font-size: 12.5px; }
   .ax-check input { width: auto; flex-shrink: 0; }
+  #orders-share-card { display: none !important; }
 </style>
 </head>
 <body>
@@ -1083,7 +1084,8 @@
   <div class="status-overlay" id="status-overlay" onclick="closeStatusMenu()">
     <div class="status-menu" role="menu" onclick="event.stopPropagation()">
       <button type="button" role="menuitem" data-s="open" onclick="chooseStatus('open')"><span class="sm-dot open"></span><span class="sm-text"><b data-i18n="sm.openT">Open for Orders</b><small data-i18n="sm.openS">Taking new orders as normal</small></span><span class="sm-check">✓</span></button>
-      <button type="button" role="menuitem" data-s="busy" onclick="chooseStatus('busy')"><span class="sm-dot busy"></span><span class="sm-text"><b data-i18n="sm.busyT">Busy (+15 mins prep)</b><small data-i18n="sm.busyS">Still open — adds 15 min to prep estimates</small></span><span class="sm-check">✓</span></button>
+      <button type="button" role="menuitem" data-s="busy" onclick="chooseStatus('busy')"><span class="sm-dot busy"></span><span class="sm-text"><b data-i18n="sm.busyT">Busy</b><small data-i18n="sm.busyS">Still open — adds extra prep time</small></span><span class="sm-check">✓</span></button>
+      <div style="display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:4px 14px 8px"><button type="button" class="btn btn-outline" style="flex:0 0 44px" onclick="stepBusy(-5,event)">−</button><b id="busy-min">15 min</b><button type="button" class="btn btn-outline" style="flex:0 0 44px" onclick="stepBusy(5,event)">+</button></div>
       <button type="button" role="menuitem" data-s="closed" onclick="chooseStatus('closed')"><span class="sm-dot closed"></span><span class="sm-text"><b data-i18n="sm.closedT">Closed / Paused</b><small data-i18n="sm.closedS">No new orders until you reopen</small></span><span class="sm-check">✓</span></button>
     </div>
   </div>
@@ -1659,8 +1661,8 @@
   "status.closed": "Closed",
   "sm.openT": "Open for Orders",
   "sm.openS": "Taking new orders as normal",
-  "sm.busyT": "Busy (+15 mins prep)",
-  "sm.busyS": "Still open — adds 15 min to prep estimates",
+  "sm.busyT": "Busy",
+  "sm.busyS": "Still open — adds extra prep time",
   "sm.closedT": "Closed / Paused",
   "sm.closedS": "No new orders until you reopen",
   "seg.current": "Current",
@@ -2087,8 +2089,8 @@
   "status.closed": "ပိတ်ထားသည်",
   "sm.openT": "အော်ဒါလက်ခံနေသည်",
   "sm.openS": "အော်ဒါအသစ်များကို ပုံမှန်လက်ခံနေသည်",
-  "sm.busyT": "အလုပ်များနေသည် (+15 မိနစ်)",
-  "sm.busyS": "ဆက်ဖွင့်ထားသည် — ပြင်ဆင်ချိန်ခန့်မှန်းချက်တွင် 15 မိနစ် ထပ်တိုးမည်",
+  "sm.busyT": "အလုပ်များနေသည် ",
+  "sm.busyS": "ဆက်ဖွင့်ထားသည် — ပြင်ဆင်ချိန်ခန့်မှန်းချက်တွင် အချိန် ထပ်တိုးမည်",
   "sm.closedT": "ပိတ်ထားသည် / ခဏရပ်ထားသည်",
   "sm.closedS": "ပြန်မဖွင့်မချင်း အော်ဒါအသစ် မလက်ခံပါ",
   "seg.current": "လက်ရှိ",
@@ -4710,8 +4712,10 @@
       const badge = riderBadgeHtml(o);
       right = isReady ? `<span class="o-right">${right}${badge}</span>` : badge;      // ready: Ready pill + rider badge side by side
     }
+    let foot = '';
+    if (isReady && !withDot) { foot = `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px">${right}</div>`; right = `<b>${Number(o.total || 0).toLocaleString()} MMK</b>`; }
     const method = isPickup(o) ? `<span class="mchip pickup">${tr('chip.pickup')}</span>` : `<span class="mchip">${tr('chip.delivery')}</span>`;
-    return `<div class="o-top"><span>${withDot ? settleDot(o) : ''}<span class="o-id">${escapeHtml(o.orderId)}</span>${o.isTest ? `<span class="test-tag">${tr('test.tag')}</span>` : ''}<span class="o-time">${ago(o.createdAt)}</span>${method}</span>${right}</div>`;
+    return `<div class="o-top"><span>${withDot ? settleDot(o) : ''}<span class="o-id">${escapeHtml(o.orderId)}</span>${o.isTest ? `<span class="test-tag">${tr('test.tag')}</span>` : ''}<span class="o-time">${ago(o.createdAt)}</span>${method}</span>${right}</div>${foot}`;
   }
   function renderOrders() {
     renderCurrentOrders();                            // the Orders tab always stays up to date, even while Settings is open
@@ -4736,6 +4740,11 @@
     if (nowCollapsed) expandedReady.delete(id); else expandedReady.add(id);
   }
   function orderActions(o) {
+    const cancel = o.status === 'awaiting_rider' && !o.readyAt && !o.isTest && (o.offerPending || isPickup(o))
+      ? `<div class="o-actions"><button class="btn btn-danger-ghost" onclick="event.stopPropagation();askCancel('${o.orderId}')">${currentLang === 'my' ? 'အော်ဒါဖျက်မည်' : 'Cancel order'}</button></div>` : '';
+    return cancel + mainActions(o);
+  }
+  function mainActions(o) {
     if (o.status === 'restaurant_pending')
       return `<div class="o-actions"><button class="btn btn-danger-ghost" onclick="orderAction('${o.orderId}','reject')">${tr('act.reject')}</button><button class="btn btn-primary" onclick="orderAction('${o.orderId}','accept')">${tr('act.accept')}</button></div>`;
     if (o.isTest && o.readyAt) return `<div class="o-actions"><button class="btn btn-outline" onclick="completeTestOrder()">${tr('test.finish')}</button></div>`;
@@ -4747,7 +4756,8 @@
     const ready = isReadyOrder(o), collapsed = ready && !expandedReady.has(o.orderId);
     const cls = `o-card ${cardState(o)}${ready ? ' collapsible' : ''}${collapsed ? ' collapsed' : ''}`;
     const attrs = ready ? ` role="button" tabindex="0" aria-expanded="${collapsed ? 'false' : 'true'}" onclick="toggleReadyCard(event, '${o.orderId}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleReadyCard(event, '${o.orderId}')}"` : '';
-    return `<div class="${cls}"${attrs}>${orderHead(o)}<div class="o-more"><div class="o-more-inner">${prepTimerHtml(o)}${orderBody(o)}${orderActions(o)}</div></div></div>`;
+    const head = orderHead(o);
+    return `<div class="${cls}"${attrs}>${head}<div class="o-more"><div class="o-more-inner">${prepTimerHtml(o)}${orderBody(o)}${orderActions(o)}</div></div></div>`;
   }
   function renderCurrentOrders() {
     const box = document.getElementById('orders-list');
@@ -4935,7 +4945,33 @@
 
 
   /* ================= RESTAURANT STATUS: open / busy / closed ================= */
-  const BUSY_EXTRA_MIN = 15;
+  let BUSY_EXTRA_MIN = Number(localStorage.getItem('busyMin')) || 15;
+  function stepBusy(delta, ev) {
+    ev.stopPropagation();
+    BUSY_EXTRA_MIN = Math.max(10, Math.min(120, BUSY_EXTRA_MIN + delta));
+    try { localStorage.setItem('busyMin', BUSY_EXTRA_MIN); } catch (e) {}
+    document.getElementById('busy-min').textContent = BUSY_EXTRA_MIN + ' min';
+    if (restaurantStatus() === 'busy') setStatus('busy');
+  }
+  setTimeout(() => { document.getElementById('busy-min').textContent = BUSY_EXTRA_MIN + ' min'; });
+  function askCancel(id) {
+    const my = currentLang === 'my';
+    const reasons = my ? ['ပစ္စည်းကုန်သွားသည်', 'အော်ဒါများလွန်းသည်', 'မီးဖိုချောင် အခက်အခဲ', 'ဝယ်သူက ဖျက်ခိုင်းသည်'] : ['Item out of stock', 'Too busy', 'Kitchen problem', 'Customer asked to cancel'];
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;background:#0008;z-index:999;display:flex;align-items:center;justify-content:center;padding:20px';
+    box.innerHTML = `<div style="background:var(--card);border-radius:16px;padding:16px;width:100%;max-width:320px;display:grid;gap:8px"><b>${my ? 'ဖျက်ရသည့်အကြောင်းရင်း' : 'Why cancel this order?'}</b>${reasons.map(r => `<button class="btn btn-outline">${r}</button>`).join('')}<button class="btn btn-danger-ghost" data-back>${my ? 'မဖျက်ပါ' : 'Keep the order'}</button></div>`;
+    box.onclick = async e => {
+      const b = e.target.closest('button'); if (!b) return;
+      box.remove(); if (b.hasAttribute('data-back')) return;
+      try {
+        const res = await fetch(`${API_BASE}/api/admin/order-action`, { method: 'POST', headers: adminHeaders(), body: JSON.stringify({ orderId: id, action: 'cancel', reason: b.textContent }) });
+        const d = await res.json(); if (!res.ok || !d.success) throw new Error(d.error || res.status);
+        showToast(my ? 'အော်ဒါ ဖျက်ပြီးပါပြီ' : 'Order canceled');
+        const o = ordersData.find(x => x.orderId === id); if (o) o.status = 'user_canceled'; renderOrders();
+      } catch (err) { showToast(tr('toast.couldNotUpdate', { msg: err.message })); }
+    };
+    document.body.appendChild(box);
+  }
     function restaurantStatus() {
     if (!restaurantProfile.isPublished) return 'unlaunched';            // hard-locked: a restaurant that hasn't launched is never open
     if (restaurantProfile.isOpen === false) return 'closed';
