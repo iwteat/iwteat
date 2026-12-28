@@ -2057,7 +2057,7 @@ const telegramUser = tg?.initDataUnsafe?.user || null;
         const stop = orderStopIndex(order);
         if (stop < 0) return '';
         if (order.status === 'payment_failed') return 'We could not verify your payment for this order.';
-        if (order.status === 'user_canceled') return 'You cancelled this order.';
+        if (order.status === 'user_canceled') return order.cancelReason ? 'Canceled: ' + String(order.cancelReason).replace(/</g, '&lt;') : 'You cancelled this order.';
         if (order.status === 'order_rejected') return stop >= 2 ? 'The restaurant could not accept this order.' : 'This order was not approved.';
         return 'This order was cancelled.';
     }
