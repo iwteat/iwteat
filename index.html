@@ -1606,6 +1606,7 @@
                     <div class="restaurant-hero-text">
                         <h1 id="active-restaurant-title">Restaurant</h1>
                         <span class="restaurant-hero-tagline" id="restaurant-hero-tagline"></span>
+<span id="restaurant-socials" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px"></span>
                     </div>
                 </div>
                 <div class="rest-badges" id="rest-badges"></div>
@@ -3292,6 +3293,13 @@ let homeBrowseCache = null;
             if (!res.ok) throw new Error(`Server returned ${res.status}`);
             const info = await res.json();
             currentRestaurantInfo = info || {};
+            const socials = document.getElementById('restaurant-socials');
+            socials.replaceChildren(...(currentRestaurantInfo.socialLinks || []).filter(x => /^https?:\/\//i.test(x.url)).map(x => {
+                const a = document.createElement('a');
+                a.href = x.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = x.label;
+                a.style.cssText = 'padding:4px 10px;border-radius:20px;background:#0007;color:#fff;font-size:12px;text-decoration:none';
+                return a;
+            }));
 
             if (nameEl) nameEl.innerText = info.name || 'Restaurant';
             currentRestaurantName = info.name || 'Restaurant';
