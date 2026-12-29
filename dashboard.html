@@ -431,7 +431,6 @@ const NAV = [
   { group: 'Dashboard' },
   { id: 'overview', label: 'Overview', icon: 'overview' },
   { group: 'Marketplace' },
-  { id: 'applications', label: 'Applications', icon: 'store' },
   { id: 'restaurants', label: 'Restaurants', icon: 'store', count: 'restaurants' },
   { id: 'orders', label: 'Orders', icon: 'orders', count: 'orders', alert: true },
   { id: 'users', label: 'Customers', icon: 'users', count: 'users' },
@@ -649,7 +648,7 @@ Object.assign(ACT, {
    RESTAURANTS
    ========================================================================================================= */
 let APP_FILTER = 'pending';
-TABS.applications = { title: 'Applications', async render() {
+async function drawApplications() {
   const all = (await api('/api/dev/applications')).applications;
   const list = all.filter(a => a.status === APP_FILTER);
   const row = (k, v) => `<div><b>${k}:</b> ${esc(v || '-')}</div>`;
@@ -657,23 +656,35 @@ TABS.applications = { title: 'Applications', async render() {
   const card = a => {
     const d = a.details || {};
     const mismatch = d.payoutName && d.payoutName.trim().toLowerCase() !== (d.ownerName || '').trim().toLowerCase();
+    const decide = a.status === 'pending' ? `<div style="display:flex;gap:8px;margin-top:10px"><button class="btn primary" data-act="app-decide" data-id="${a.telegramId}" data-ok="1">Approve</button><button class="btn danger" data-act="app-decide" data-id="${a.telegramId}">Decline</button></div>` : '';
     return `<div class="card" style="padding:16px;margin-bottom:12px"><h2>${esc(a.restaurantName)}</h2>
       ${row('Owner', d.ownerName)}${row('Phone', a.phone)}${row('Second contact', [d.contactName, d.contactPhone].filter(Boolean).join(', '))}${row('Address', a.address)}
       ${row('Type', [d.businessType, d.foodType].filter(Boolean).join(', '))}${row('Hours', d.openingTime && d.openingTime + ' to ' + d.closingTime)}${row('Prep time', d.prepMinutes && d.prepMinutes + ' min')}
       ${row('Payout', d.payoutNumber && `${d.payoutMethod} ${d.payoutNumber} (${d.payoutName})`)}${mismatch ? '<div style="color:#b45309">Account name differs from owner name</div>' : ''}
       ${row('Terms accepted', d.acceptedAt && new Date(d.acceptedAt * 1000).toLocaleString())}${row('Telegram', a.username ? '@' + a.username : a.telegramId)}
-      <div>${link('Facebook', d.facebook)}${d.lat ? link('Map', `https://www.openstreetmap.org/?mlat=${d.lat}&mlon=${d.lng}#map=17/${d.lat}/${d.lng}`) : ''}${link('Shopfront photo', d.shopPhoto)}${link('Dish photo', d.dishPhoto)}</div></div>`;
+      <div>${link('Facebook', d.facebook)}${d.lat ? link('Map', `https://www.openstreetmap.org/?mlat=${d.lat}&mlon=${d.lng}#map=17/${d.lat}/${d.lng}`) : ''}${link('Shopfront photo', d.shopPhoto)}${link('Dish photo', d.dishPhoto)}</div>${d.declineReason ? row('Declined because', d.declineReason) : ''}${decide}</div>`;
   };
-  $('#content').innerHTML = pageHead('Applications', 'Approve or decline from the Telegram message.') +
+  $('#content').innerHTML = pageHead('Restaurant applications', 'Check the details, then approve or decline.') +
+    '<button class="btn" data-act="rest-view" data-view="list">← All restaurants</button>' +
     `<div class="tabs">${['pending', 'approved', 'rejected'].map(s => `<button class="tab ${s === APP_FILTER ? 'active' : ''}" data-act="app-filter" data-status="${s}">${s === 'rejected' ? 'Declined' : s[0].toUpperCase() + s.slice(1)} (${all.filter(a => a.status === s).length})</button>`).join('')}</div>` +
     (list.map(card).join('') || '<p>No applications here.</p>');
-} };
-ACT['app-filter'] = d => { APP_FILTER = d.status; go('applications', { fromHash: true }); };
+}
+ACT['rest-view'] = v => { S.restView = v.view; go('restaurants', { fromHash: true }); };
+ACT['app-decide'] = async v => {
+  const approve = !!v.ok; let reason = '';
+  if (approve) { if (!(await ui.confirm({ title: 'Approve this restaurant?', message: 'The owner is told on Telegram and can start setting up.' }))) return; }
+  else { reason = await ui.prompt({ title: 'Decline application', message: 'The applicant will see this reason.', confirmText: 'Decline', required: true }); if (!reason) return; }
+  try { await post('/api/dev/applications/decide', { telegramId: v.id, approve, reason }); ui.toast(approve ? 'Approved' : 'Declined'); }
+  finally { await drawApplications(); }
+};
+ACT['app-filter'] = d => { APP_FILTER = d.status; go('restaurants', { fromHash: true }); };
 
 TABS.restaurants = { title: 'Restaurants', async render() {
+  if (S.restView === 'applications') return drawApplications();
+  const waiting = (await api('/api/dev/applications')).applications.filter(a => a.status === 'pending').length;
   await ensureRestaurants(true); await ensureServices(); setCount('restaurants', S.restaurants.length);
   $('#content').innerHTML = pageHead('Restaurants', 'Approved restaurants on the marketplace.',
-    `<button class="btn danger" id="rest-bulk" data-act="rest-remove-selected" disabled>Remove selected</button><button class="btn primary" data-act="message" data-audience="restaurants">${icon('mail', 'sm')}Message all</button>`) + `
+    `<button class="btn ${waiting ? 'primary' : ''}" data-act="rest-view" data-view="applications">Applications (${waiting} waiting)</button><button class="btn danger" id="rest-bulk" data-act="rest-remove-selected" disabled>Remove selected</button><button class="btn primary" data-act="message" data-audience="restaurants">${icon('mail', 'sm')}Message all</button>`) + `
     <div class="card"><div class="toolbar">${searchBox('rest-q', S.restQ, 'Search name or ID')}<span class="spacer"></span><span class="muted small" id="rest-count"></span></div>
     <div class="table-wrap"><table><thead><tr><th class="sel"><input type="checkbox" id="rest-all" aria-label="Select all"></th><th>Restaurant</th><th>Restaurant ID</th><th class="hide-md">Owner</th><th class="hide-md">Last order</th><th>Orders</th><th>Status</th><th></th></tr></thead><tbody id="rest-rows"></tbody></table></div></div>`;
   $('#rest-q').addEventListener('input', debounce(e => { S.restQ = e.target.value; drawRestaurants(); }, 120));
