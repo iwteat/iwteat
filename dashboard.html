@@ -431,6 +431,7 @@ const NAV = [
   { group: 'Dashboard' },
   { id: 'overview', label: 'Overview', icon: 'overview' },
   { group: 'Marketplace' },
+  { id: 'buy4me', label: 'Buy4Me', icon: 'orders' },
   { id: 'restaurants', label: 'Restaurants', icon: 'store', count: 'restaurants' },
   { id: 'orders', label: 'Orders', icon: 'orders', count: 'orders', alert: true },
   { id: 'users', label: 'Customers', icon: 'users', count: 'users' },
@@ -678,6 +679,34 @@ ACT['app-decide'] = async v => {
   finally { await drawApplications(); }
 };
 ACT['app-filter'] = d => { APP_FILTER = d.status; go('restaurants', { fromHash: true }); };
+
+TABS.buy4me = { title: 'Buy4Me', async render() { drawB4M(await api('/api/dev/b4m')); } };
+function drawB4M(r) {
+  const btn = (id, action, label) => `<button class="btn sm" data-act="b4m" data-id="${id}" data-do="${action}">${label}</button> `;
+  const listed = new Set(r.items.map(x => x.name.toLowerCase()));
+  $('#content').innerHTML = pageHead('Buy4Me', 'Send a price, then buy once the customer accepts.') + r.requests.map(q => `<div class="card" style="padding:14px;margin-bottom:10px"><b>#${q.id} ${esc(q.status.replace('_', ' '))}</b> ${q.total ? fmtMoney(q.total) : ''}
+    ${q.items.map(x => `<div>${esc(x.name)} ×${x.qty} <span class="faint">${esc(x.shop)}</span> ${x.custom && !listed.has(x.name.toLowerCase()) ? `<button class="btn sm" data-act="b4m" data-do="add" data-name="${esc(x.name)}" data-shop="${esc(x.shop)}">Add to list</button>` : ''}</div>`).join('')}
+    <div class="small faint">${esc(q.phone)} | ${esc(q.address)} ${q.note ? '| ' + esc(q.note) : ''}</div>
+    ${['waiting_quote', 'quoted'].includes(q.status) ? btn(q.id, 'quoted', 'Send price') : ''}${q.status === 'accepted' ? btn(q.id, 'delivered', 'Delivered') : ''}${['waiting_quote', 'quoted', 'accepted'].includes(q.status) ? btn(q.id, 'cancelled', 'Cancel') : ''}</div>`).join('') +
+    `<h2>Listed items</h2><button class="btn primary" data-act="b4m" data-do="new">Add item</button>` +
+    r.items.map(x => `<div style="padding:6px 0">${esc(x.name)} (${esc(x.shop)}) ${fmtMoney(x.price)} ${btn(x.id, 'remove', 'Remove')}</div>`).join('');
+}
+ACT['b4m'] = async v => {
+  const ask = (title, message) => ui.prompt({ title, message, confirmText: 'OK', required: true });
+  const body = { action: v.do, id: Number(v.id) };
+  if (v.do === 'new' || v.do === 'add') {
+    body.action = 'add';
+    body.name = v.name || await ask('Item name', ''); if (!body.name) return;
+    body.shop = v.shop || await ask('Shop name', ''); if (!body.shop) return;
+    const price = await ask('Estimated price (MMK)', 'Numbers only'); if (!price) return;
+    body.price = parseInt(price, 10) || 0;
+  } else if (v.do === 'quoted') {
+    const total = await ask('Total price (MMK)', 'Include items, delivery and service fee'); if (!(parseInt(total, 10) > 0)) return;
+    body.total = parseInt(total, 10);
+  } else if (v.do === 'cancelled') { body.reason = await ask('Why cancel?', 'The customer sees this'); if (!body.reason) return; }
+  else if (!(await ui.confirm({ title: 'Are you sure?', message: v.do }))) return;
+  drawB4M(await post('/api/dev/b4m', body));
+};
 
 TABS.restaurants = { title: 'Restaurants', async render() {
   if (S.restView === 'applications') return drawApplications();
