@@ -5514,43 +5514,67 @@ function removePin() {
     };
 })();
 
-/* Buy4Me */
-let b4mCart = [];
-async function openB4M(body) {
+/* Buy4Me: its own basket, kept on this phone */
+let b4mCart = [], b4mMenu = [], b4mKey = '', b4mBusy = false;
+try { b4mCart = JSON.parse(localStorage.getItem('b4mCart')) || []; } catch (e) {}
+const b4mEl = s => document.querySelector('#b4m ' + s);
+async function openB4M() {
     let box = document.getElementById('b4m');
     if (!box) {
         box = document.createElement('div'); box.id = 'b4m';
-        box.style.cssText = 'position:fixed;inset:0;z-index:900;overflow-y:auto;background:#fff;color:#222;padding:calc(56px + env(safe-area-inset-top)) 16px 40px';
-        box.innerHTML = '<style>#b4m input{width:100%;padding:12px;margin:4px 0;border:1px solid #ddd;border-radius:12px;font:inherit}#b4m button{padding:10px 14px;margin:4px 0;border:0;border-radius:12px;background:#e8590c;color:#fff;font-weight:700}#b4m .row{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #eee;padding:6px 0}</style><button data-x>← Back</button><h2>Buy4Me</h2><p>We buy it for you. Prices are estimates, and we confirm the total before buying. Items you add yourself may not be available.</p><div data-menu></div><h3>Add something not listed</h3><input data-n placeholder="Item name" maxlength="80"><input data-s placeholder="Shop (optional)" maxlength="60"><button data-add>Add item</button><h3>Your list</h3><div data-cart></div><input data-p type="tel" placeholder="Phone number"><input data-a placeholder="Delivery address" maxlength="300"><input data-o placeholder="Note, e.g. less spicy" maxlength="200"><button data-send>Ask for price</button><div data-msg></div><h3>My requests</h3><div data-req></div>';
+        box.style.cssText = 'position:fixed;inset:0;z-index:900;overflow-y:auto;background:#fff;color:#2b2b2b;padding:calc(56px + env(safe-area-inset-top)) 16px 40px';
+        box.innerHTML = '<style>#b4m input{width:100%;padding:12px;margin:4px 0;border:1px solid #ddd;border-radius:12px;font:inherit}#b4m button{padding:10px 14px;margin:4px 0;border:0;border-radius:12px;background:#e8590c;color:#fff;font-weight:700}#b4m button:disabled{opacity:.4}#b4m .row{display:flex;gap:10px;align-items:center;border-bottom:1px solid #eee;padding:8px 0}#b4m .row>span{flex:1}#b4m img{width:60px;height:60px;object-fit:cover;border-radius:12px}</style><button data-x>← Back</button><h2>Buy4Me</h2><p>We buy it for you. We confirm the total before buying.</p><div data-menu></div><h3>Add something not listed</h3><p style="color:#b45309"><b>Availability Not Guaranteed</b></p><input data-n placeholder="Item name" maxlength="80"><input data-s placeholder="Description, brand or shop" maxlength="120"><input data-q type="number" min="1" max="20" value="1" aria-label="Quantity"><button data-add>Add to basket</button><h3>Basket</h3><div data-cart></div><input data-p type="tel" placeholder="Phone number"><input data-a placeholder="Delivery address" maxlength="300"><input data-o placeholder="Note" maxlength="200"><button data-send>Ask for final price</button><p data-msg role="status"></p><h3>My requests</h3><div data-req></div>';
         document.body.appendChild(box);
         box.onclick = onB4M;
     }
     box.hidden = false;
-    const q = s => box.querySelector(s);
+    paintB4M();
+    await b4mCall();
+}
+async function b4mCall(body) {
     try {
         const res = await fetch(`${API_BASE}/api/b4m`, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg?.initData || '' }, body: body ? JSON.stringify(body) : undefined });
         const d = await res.json();
         if (!d.success) throw new Error(d.error);
-        if (body && body.items) { b4mCart = []; q('[data-msg]').textContent = 'Sent. We will message you with the price.'; }
-        box.menu = d.items;
-        q('[data-menu]').innerHTML = d.items.map((x, i) => `<div class="row"><span>${homeEsc(x.name)}<br><small>${homeEsc(x.shop)} · about ${Number(x.price).toLocaleString()} MMK</small></span><button data-i="${i}">+</button></div>`).join('');
-        q('[data-req]').innerHTML = d.requests.map(r => `<div class="row"><span>#${r.id} ${homeEsc(r.status.replace('_', ' '))}${r.total ? ' · ' + r.total.toLocaleString() + ' MMK' : ''}<br><small>${r.items.map(x => homeEsc(x.name) + ' ×' + x.qty).join(', ')}</small></span>${r.status === 'quoted' ? `<span><button data-yes="${r.id}">Accept</button> <button data-no="${r.id}">No</button></span>` : ''}</div>`).join('') || '<p>None yet.</p>';
-        paintB4M();
-    } catch (e) { q('[data-msg]').textContent = e.message || 'Could not connect.'; }
+        b4mMenu = d.items;
+        let category = null;
+        b4mEl('[data-menu]').innerHTML = b4mMenu.map(x => {
+            const title = x.category !== category ? `<h3>${homeEsc(category = x.category)}</h3>` : '';
+            return `${title}<div class="row">${x.image ? `<img src="${homeEsc(x.image)}" alt="">` : ''}<span><b>${homeEsc(x.name)}</b><br><small>${homeEsc(x.description || '')} ${homeEsc(x.shop)}</small><br>${Number(x.price).toLocaleString()} MMK</span><button data-i="${x.id}" ${x.available ? '' : 'disabled'}>${x.available ? 'Add' : 'Sold out'}</button></div>`;
+        }).join('') || '<p>No products yet. Add your own below.</p>';
+        b4mEl('[data-req]').innerHTML = d.requests.map(r => `<div class="row"><span><b>#${r.id} ${homeEsc(r.status.replace('_', ' '))}</b><br><small>${r.items.map(x => `${homeEsc(x.name)} ×${x.qty}${x.price ? ' @ ' + x.price.toLocaleString() : ''}`).join(', ')}${r.removed ? '<br>Not available: ' + r.removed.map(n => homeEsc(n)).join(', ') : ''}${r.total && r.delivery !== undefined ? `<br>Delivery ${r.delivery.toLocaleString()} + service ${r.service.toLocaleString()} = <b>${r.total.toLocaleString()} MMK</b>` : ''}</small></span>${r.status === 'quoted' ? `<span><button data-yes="${r.id}" data-t="${r.total}">Accept</button> <button data-no="${r.id}" data-t="${r.total}">Decline</button></span>` : ''}</div>`).join('') || '<p>None yet.</p>';
+        return true;
+    } catch (e) { b4mEl('[data-msg]').textContent = e.message || 'Could not connect.'; return false; }
 }
 function paintB4M() {
-    document.querySelector('#b4m [data-cart]').innerHTML = b4mCart.map((x, i) => `<div class="row"><span>${homeEsc(x.name)} ×${x.qty}</span><button data-del="${i}">−</button></div>`).join('') || '<p>Nothing yet.</p>';
+    try { localStorage.setItem('b4mCart', JSON.stringify(b4mCart)); } catch (e) {}
+    const known = b4mCart.reduce((s, x) => s + (x.price || 0) * x.qty, 0);
+    b4mEl('[data-cart]').innerHTML = b4mCart.map((x, i) => `<div class="row"><span>${homeEsc(x.name)} ×${x.qty}<br><small>${x.id ? (x.price * x.qty).toLocaleString() + ' MMK' : 'Price to be confirmed · Availability Not Guaranteed'}</small></span><button data-del="${i}">Remove</button></div>`).join('') + (b4mCart.length ? `<p>Listed items: ${known.toLocaleString()} MMK, before delivery and service fees</p>` : '<p>Nothing yet.</p>');
 }
-function onB4M(e) {
-    const b = e.target.closest('button'); if (!b) return;
-    const box = document.getElementById('b4m'), q = s => box.querySelector(s), d = b.dataset;
-    const add = item => { const old = b4mCart.find(x => x.name === item.name && x.shop === item.shop); if (old) old.qty++; else b4mCart.push({ ...item, qty: 1 }); paintB4M(); };
-    if ('x' in d) box.hidden = true;
-    else if (d.i) add({ name: box.menu[d.i].name, shop: box.menu[d.i].shop });
-    else if ('add' in d) { const name = q('[data-n]').value.trim(); if (name) { add({ name, shop: q('[data-s]').value.trim(), custom: true }); q('[data-n]').value = ''; } }
-    else if (d.del) { b4mCart.splice(d.del, 1); paintB4M(); }
-    else if ('send' in d) openB4M({ items: b4mCart, phone: q('[data-p]').value.trim(), address: q('[data-a]').value.trim(), note: q('[data-o]').value.trim() });
-    else if (d.yes || d.no) openB4M({ action: d.yes ? 'accept' : 'decline', id: Number(d.yes || d.no) });
+async function onB4M(e) {
+    const b = e.target.closest('button'); if (!b || b4mBusy) return;
+    const d = b.dataset, changed = () => { b4mKey = ''; paintB4M(); };
+    b4mEl('[data-msg]').textContent = '';
+    if ('x' in d) document.getElementById('b4m').hidden = true;
+    else if (d.i) {
+        const p = b4mMenu.find(x => x.id === Number(d.i)), old = b4mCart.find(x => x.id === p.id);
+        if (old) old.qty = Math.min(20, old.qty + 1); else b4mCart.push({ id: p.id, name: p.name, price: p.price, qty: 1 });
+        changed();
+    } else if ('add' in d) {
+        const name = b4mEl('[data-n]').value.trim(); if (name.length < 2) return;
+        b4mCart.push({ name, shop: b4mEl('[data-s]').value.trim(), qty: Math.max(1, Math.min(20, parseInt(b4mEl('[data-q]').value, 10) || 1)) });
+        b4mEl('[data-n]').value = b4mEl('[data-s]').value = ''; changed();
+    } else if (d.del) { b4mCart.splice(Number(d.del), 1); changed(); }
+    else {
+        b4mBusy = true;
+        if ('send' in d) {
+            b4mKey = b4mKey || Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+            if (await b4mCall({ key: b4mKey, items: b4mCart, phone: b4mEl('[data-p]').value.trim(), address: b4mEl('[data-a]').value.trim(), note: b4mEl('[data-o]').value.trim() })) {
+                b4mCart = []; changed(); b4mEl('[data-msg]').textContent = 'Sent. We will message you with the final price.';
+            }
+        } else await b4mCall({ action: d.yes ? 'accept' : 'decline', id: Number(d.yes || d.no), total: Number(d.t) });
+        b4mBusy = false;
+    }
 }
 </script>
 </body>
