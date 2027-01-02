@@ -680,32 +680,51 @@ ACT['app-decide'] = async v => {
 };
 ACT['app-filter'] = d => { APP_FILTER = d.status; go('restaurants', { fromHash: true }); };
 
+let B4M, B4M_EDIT = null;
 TABS.buy4me = { title: 'Buy4Me', async render() { drawB4M(await api('/api/dev/b4m')); } };
 function drawB4M(r) {
-  const btn = (id, action, label) => `<button class="btn sm" data-act="b4m" data-id="${id}" data-do="${action}">${label}</button> `;
-  const listed = new Set(r.items.map(x => x.name.toLowerCase()));
-  $('#content').innerHTML = pageHead('Buy4Me', 'Send a price, then buy once the customer accepts.') + r.requests.map(q => `<div class="card" style="padding:14px;margin-bottom:10px"><b>#${q.id} ${esc(q.status.replace('_', ' '))}</b> ${q.total ? fmtMoney(q.total) : ''}
-    ${q.items.map(x => `<div>${esc(x.name)} ×${x.qty} <span class="faint">${esc(x.shop)}</span> ${x.custom && !listed.has(x.name.toLowerCase()) ? `<button class="btn sm" data-act="b4m" data-do="add" data-name="${esc(x.name)}" data-shop="${esc(x.shop)}">Add to list</button>` : ''}</div>`).join('')}
-    <div class="small faint">${esc(q.phone)} | ${esc(q.address)} ${q.note ? '| ' + esc(q.note) : ''}</div>
-    ${['waiting_quote', 'quoted'].includes(q.status) ? btn(q.id, 'quoted', 'Send price') : ''}${q.status === 'accepted' ? btn(q.id, 'delivered', 'Delivered') : ''}${['waiting_quote', 'quoted', 'accepted'].includes(q.status) ? btn(q.id, 'cancelled', 'Cancel') : ''}</div>`).join('') +
-    `<h2>Listed items</h2><button class="btn primary" data-act="b4m" data-do="new">Add item</button>` +
-    r.items.map(x => `<div style="padding:6px 0">${esc(x.name)} (${esc(x.shop)}) ${fmtMoney(x.price)} ${btn(x.id, 'remove', 'Remove')}</div>`).join('');
+  B4M = r; const e = B4M_EDIT || {};
+  const btn = (act, label, id) => `<button class="btn sm" data-act="b4m" data-do="${act}" data-id="${esc(id)}">${label}</button> `;
+  const card = h => `<div class="card" style="padding:14px;margin-bottom:10px">${h}</div>`;
+  const field = (k, ph, type = 'text') => `<input class="select" id="bf-${k}" type="${type}" placeholder="${ph}" value="${esc(e[k] ?? '')}" style="width:100%;margin-bottom:6px">`;
+  $('#content').innerHTML = pageHead('Buy4Me', 'Products, customer requests and quotes.') +
+    card(`<h2>${e.id ? 'Edit product' : 'New product'}</h2>${field('name', 'Product name')}${field('shop', 'Shop')}${field('category', 'Category')}${field('price', 'Price (MMK)', 'number')}${field('description', 'Description')}
+      <input type="file" id="bf-file" accept="image/*"> <span id="bf-state">${e.image ? 'Image added' : ''}</span>
+      <label style="display:block;margin:8px 0"><input type="checkbox" id="bf-available" ${e.available === 0 ? '' : 'checked'}> Available</label>${btn('save', 'Save product', '')}${btn('clear', 'Clear', '')}<div class="small faint">New products start unpublished.</div>`) +
+    '<h2>Requests</h2>' + (r.requests.map(q => {
+      const open = ['waiting_quote', 'quoted', 'accepted'].includes(q.status);
+      return card(`<b>#${q.id}</b> <b style="color:${q.status === 'waiting_quote' ? '#dc2626' : open || q.status === 'paid' ? '#d97706' : '#16a34a'}">${esc(q.status.replace('_', ' '))}</b> ${q.total ? fmtMoney(q.total) : ''}
+        ${q.items.map(x => `<div style="margin:4px 0">${esc(x.name)} ×${x.qty} <span class="faint">${esc(x.shop)}${x.custom ? ' (custom)' : ''}</span>${open ? ` <input class="select bp-${q.id}" type="number" min="0" value="${x.price ?? ''}" placeholder="unit price, 0 = remove" style="width:170px">` : ''}</div>`).join('')}
+        <div class="small faint">Customer ${q.customerId} | ${esc(q.phone)} | ${esc(q.address)} ${esc(q.note || '')}</div>
+        ${open ? `<input class="select" id="bd-${q.id}" type="number" placeholder="Delivery fee" value="${q.delivery ?? ''}" style="width:130px"> <input class="select" id="bs-${q.id}" type="number" placeholder="Service fee" value="${q.service ?? ''}" style="width:130px"><br>${btn('quote', 'Send price', q.id)}` : ''}
+        ${q.status === 'accepted' ? btn('paid', 'Payment received', q.id) : ''}${q.status === 'paid' ? btn('delivered', 'Delivered', q.id) : ''}${open || q.status === 'paid' ? btn('cancelled', 'Cancel', q.id) : ''}`);
+    }).join('') || '<p>No requests yet.</p>') +
+    '<h2>Most requested unlisted items</h2>' + r.groups.map(g => card(`<b>${esc(g.name)}</b> ×${g.count} <span class="faint">${g.state}</span><br>${btn('make', 'Create product', g.key)}${btn('reviewed', 'Reviewed', g.key)}${btn('unavailable', 'Unavailable', g.key)}${btn('added', 'Added', g.key)}`)).join('') +
+    '<h2>Catalog</h2>' + r.items.map(x => card(`${x.image ? `<img src="${esc(x.image)}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:10px;float:right">` : ''}<b>${esc(x.name)}</b> ${fmtMoney(x.price)}<div class="faint">${esc(x.category)} | ${x.published ? 'Published' : 'Hidden'} | ${x.available ? 'Available' : 'Sold out'}</div>${btn('edit', 'Edit', x.id)}${btn('publish', x.published ? 'Unpublish' : 'Publish', x.id)}${btn('delete', 'Delete', x.id)}`)).join('');
+  $('#bf-file').onchange = async ev => {
+    const fd = new FormData(); fd.append('file', ev.target.files[0]); fd.append('upload_preset', 'menu_item_upload');
+    $('#bf-state').textContent = 'Uploading…';
+    const res = await (await fetch('https://api.cloudinary.com/v1_1/kskw3szk/image/upload', { method: 'POST', body: fd })).json().catch(() => ({}));
+    B4M_EDIT = { ...(B4M_EDIT || {}), image: res.secure_url || '' };
+    $('#bf-state').textContent = res.secure_url ? 'Image added' : 'Upload failed';
+  };
 }
 ACT['b4m'] = async v => {
-  const ask = (title, message) => ui.prompt({ title, message, confirmText: 'OK', required: true });
-  const body = { action: v.do, id: Number(v.id) };
-  if (v.do === 'new' || v.do === 'add') {
-    body.action = 'add';
-    body.name = v.name || await ask('Item name', ''); if (!body.name) return;
-    body.shop = v.shop || await ask('Shop name', ''); if (!body.shop) return;
-    const price = await ask('Estimated price (MMK)', 'Numbers only'); if (!price) return;
-    body.price = parseInt(price, 10) || 0;
-  } else if (v.do === 'quoted') {
-    const total = await ask('Total price (MMK)', 'Include items, delivery and service fee'); if (!(parseInt(total, 10) > 0)) return;
-    body.total = parseInt(total, 10);
-  } else if (v.do === 'cancelled') { body.reason = await ask('Why cancel?', 'The customer sees this'); if (!body.reason) return; }
-  else if (!(await ui.confirm({ title: 'Are you sure?', message: v.do }))) return;
-  drawB4M(await post('/api/dev/b4m', body));
+  const act = v.do, id = Number(v.id);
+  if (act === 'clear') { B4M_EDIT = null; return drawB4M(B4M); }
+  if (act === 'edit') { B4M_EDIT = { ...B4M.items.find(x => x.id === id) }; drawB4M(B4M); return window.scrollTo(0, 0); }
+  if (act === 'make') { B4M_EDIT = { name: B4M.groups.find(g => g.key === v.id).name, groupKey: v.id }; drawB4M(B4M); return window.scrollTo(0, 0); }
+  let body = { action: act, id };
+  if (act === 'save') {
+    body = { ...(B4M_EDIT || {}), action: 'save', available: $('#bf-available').checked };
+    ['name', 'shop', 'category', 'price', 'description'].forEach(k => body[k] = $('#bf-' + k).value);
+  } else if (['reviewed', 'unavailable', 'added'].includes(act)) body = { action: 'review', state: act, groupKey: v.id };
+  else if (act === 'quote') Object.assign(body, { prices: [...document.querySelectorAll('.bp-' + id)].map(i => i.value || 0), delivery: $('#bd-' + id).value || 0, service: $('#bs-' + id).value || 0 });
+  else if (act === 'cancelled') { body.reason = await ui.prompt({ title: 'Why cancel?', message: 'The customer sees this.', confirmText: 'Cancel request', required: true }); if (!body.reason) return; }
+  else if (act !== 'publish' && !(await ui.confirm({ title: 'Are you sure?', message: act === 'delete' ? 'Delete this product?' : act }))) return;
+  const result = await post('/api/dev/b4m', body);
+  if (act === 'save') B4M_EDIT = null;
+  ui.toast('Done'); drawB4M(result);
 };
 
 TABS.restaurants = { title: 'Restaurants', async render() {
