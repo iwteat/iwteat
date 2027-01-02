@@ -1737,7 +1737,7 @@
             <span class="nav-icon"><i class="ico" data-icon="cart"></i><span class="cart-badge" id="cart-badge-count">0</span></span>
         </div>
         <div class="nav-item" role="button" aria-label="Buy4Me" onclick="openB4M()">
-            <span class="nav-icon" style="font-size:11px;font-weight:800">Buy4Me</span>
+            <span class="nav-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l-1 13H6zM9 10V6a3 3 0 0 1 6 0v4"/></svg></span>
         </div>
         <div class="nav-item" role="button" aria-label="Profile" onclick="switchNavTab('profile')">
             <span class="nav-icon"><i class="ico" data-icon="user" data-fill="1"></i></span>
@@ -5515,62 +5515,90 @@ function removePin() {
 })();
 
 /* Buy4Me: its own basket, kept on this phone */
-let b4mCart = [], b4mMenu = [], b4mKey = '', b4mBusy = false;
+let b4mCart = [], b4mMenu = [], b4mReq = [], b4mTab = 'All', b4mKey = '', b4mBusy = false, b4mNote = '';
+const b4mForm = { p: '', a: '', o: '' };
 try { b4mCart = JSON.parse(localStorage.getItem('b4mCart')) || []; } catch (e) {}
-const b4mEl = s => document.querySelector('#b4m ' + s);
+const b4mBox = () => document.getElementById('b4m');
+const b4mOpen = () => b4mBox() && !b4mBox().hidden;
+const money = n => Number(n || 0).toLocaleString() + ' MMK';
+
+const b4mBackState = window.updateTelegramBackButton;
+window.updateTelegramBackButton = function () { b4mBackState(); if (b4mOpen() && tg?.BackButton) tg.BackButton.show(); };
+window.addEventListener('popstate', e => {
+    if (!b4mOpen()) return;
+    e.stopImmediatePropagation(); b4mBox().hidden = true; updateTelegramBackButton();
+}, true);
+const b4mSwitch = window.switchNavTab;
+window.switchNavTab = function (tab, fromHistory) { if (b4mOpen()) b4mBox().hidden = true; b4mSwitch(tab, fromHistory); };
+
 async function openB4M() {
-    let box = document.getElementById('b4m');
-    if (!box) {
-        box = document.createElement('div'); box.id = 'b4m';
-        box.style.cssText = 'position:fixed;inset:0;z-index:900;overflow-y:auto;background:#fff;color:#2b2b2b;padding:calc(56px + env(safe-area-inset-top)) 16px 40px';
-        box.innerHTML = '<style>#b4m input{width:100%;padding:12px;margin:4px 0;border:1px solid #ddd;border-radius:12px;font:inherit}#b4m button{padding:10px 14px;margin:4px 0;border:0;border-radius:12px;background:#e8590c;color:#fff;font-weight:700}#b4m button:disabled{opacity:.4}#b4m .row{display:flex;gap:10px;align-items:center;border-bottom:1px solid #eee;padding:8px 0}#b4m .row>span{flex:1}#b4m img{width:60px;height:60px;object-fit:cover;border-radius:12px}</style><button data-x>← Back</button><h2>Buy4Me</h2><p>We buy it for you. We confirm the total before buying.</p><div data-menu></div><h3>Add something not listed</h3><p style="color:#b45309"><b>Availability Not Guaranteed</b></p><input data-n placeholder="Item name" maxlength="80"><input data-s placeholder="Description, brand or shop" maxlength="120"><input data-q type="number" min="1" max="20" value="1" aria-label="Quantity"><button data-add>Add to basket</button><h3>Basket</h3><div data-cart></div><input data-p type="tel" placeholder="Phone number"><input data-a placeholder="Delivery address" maxlength="300"><input data-o placeholder="Note" maxlength="200"><button data-send>Ask for final price</button><p data-msg role="status"></p><h3>My requests</h3><div data-req></div>';
+    if (!b4mBox()) {
+        const box = document.createElement('div'); box.id = 'b4m'; box.hidden = true;
+        box.innerHTML = '<style>#b4m{position:fixed;inset:0;z-index:900;overflow-y:auto;background:var(--bg-card,#fff);color:#2b2b2b;font-family:Poppins,sans-serif;font-size:14px;padding:max(72px,calc(var(--tg-safe-area-inset-top,0px) + var(--tg-content-safe-area-inset-top,0px) + 12px)) 16px 190px}#b4m[hidden]{display:none}#b4m h2{font-size:24px;margin:0}#b4m .sub{color:#8a817c;margin:2px 0 12px;font-size:13px}#b4m .chips{display:flex;gap:8px;overflow-x:auto;padding:4px 0 12px;scrollbar-width:none}#b4m button{font:600 13px Poppins,sans-serif;border:0;border-radius:12px;padding:10px 14px;background:var(--primary);color:#fff}#b4m button:disabled{opacity:.4}#b4m .chips button{flex:0 0 auto;border-radius:20px;background:#f5f1ee;color:#6b625d}#b4m .chips button.on{background:var(--primary);color:#fff}#b4m .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}#b4m .card{border:1px solid #eee6e0;border-radius:18px;overflow:hidden;background:#fff;box-shadow:0 4px 14px #0000000a;display:flex;flex-direction:column}#b4m .pic{aspect-ratio:4/3;background:#fdeee3 center/cover;display:flex;align-items:center;justify-content:center;font-size:32px}#b4m .info{padding:10px;flex:1;display:flex;flex-direction:column;gap:4px}#b4m small{color:#8a817c;font-size:12px}#b4m .info button{margin-top:auto}#b4m .panel{border:1px solid #eee6e0;border-radius:18px;padding:14px;margin-bottom:12px;background:#fff}#b4m input{box-sizing:border-box;width:100%;padding:13px 14px;margin:5px 0;border:1px solid #e8e0da;border-radius:14px;font:14px Poppins,sans-serif;background:#fff;color:#2b2b2b}#b4m .line{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0}#b4m .bar{position:fixed;left:16px;right:16px;bottom:104px;padding:15px;box-shadow:0 10px 24px #0003}</style><div data-body></div>';
         document.body.appendChild(box);
         box.onclick = onB4M;
+        box.oninput = e => { if (e.target.dataset.f) b4mForm[e.target.dataset.f] = e.target.value; };
     }
-    box.hidden = false;
+    if (b4mOpen()) return;
+    b4mBox().hidden = false;
+    history.pushState({ ...history.state, b4m: true }, '');
+    updateTelegramBackButton();
+    b4mNote = b4mMenu.length ? '' : 'Loading…';
     paintB4M();
     await b4mCall();
 }
 async function b4mCall(body) {
+    let ok = true;
     try {
         const res = await fetch(`${API_BASE}/api/b4m`, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Telegram-Init-Data': tg?.initData || '' }, body: body ? JSON.stringify(body) : undefined });
         const d = await res.json();
         if (!d.success) throw new Error(d.error);
-        b4mMenu = d.items;
-        let category = null;
-        b4mEl('[data-menu]').innerHTML = b4mMenu.map(x => {
-            const title = x.category !== category ? `<h3>${homeEsc(category = x.category)}</h3>` : '';
-            return `${title}<div class="row">${x.image ? `<img src="${homeEsc(x.image)}" alt="">` : ''}<span><b>${homeEsc(x.name)}</b><br><small>${homeEsc(x.description || '')} ${homeEsc(x.shop)}</small><br>${Number(x.price).toLocaleString()} MMK</span><button data-i="${x.id}" ${x.available ? '' : 'disabled'}>${x.available ? 'Add' : 'Sold out'}</button></div>`;
-        }).join('') || '<p>No products yet. Add your own below.</p>';
-        b4mEl('[data-req]').innerHTML = d.requests.map(r => `<div class="row"><span><b>#${r.id} ${homeEsc(r.status.replace('_', ' '))}</b><br><small>${r.items.map(x => `${homeEsc(x.name)} ×${x.qty}${x.price ? ' @ ' + x.price.toLocaleString() : ''}`).join(', ')}${r.removed ? '<br>Not available: ' + r.removed.map(n => homeEsc(n)).join(', ') : ''}${r.total && r.delivery !== undefined ? `<br>Delivery ${r.delivery.toLocaleString()} + service ${r.service.toLocaleString()} = <b>${r.total.toLocaleString()} MMK</b>` : ''}</small></span>${r.status === 'quoted' ? `<span><button data-yes="${r.id}" data-t="${r.total}">Accept</button> <button data-no="${r.id}" data-t="${r.total}">Decline</button></span>` : ''}</div>`).join('') || '<p>None yet.</p>';
-        return true;
-    } catch (e) { b4mEl('[data-msg]').textContent = e.message || 'Could not connect.'; return false; }
+        b4mMenu = d.items; b4mReq = d.requests; b4mNote = '';
+    } catch (e) { ok = false; b4mNote = e.message || 'Could not connect.'; }
+    paintB4M();
+    return ok;
 }
 function paintB4M() {
     try { localStorage.setItem('b4mCart', JSON.stringify(b4mCart)); } catch (e) {}
-    const known = b4mCart.reduce((s, x) => s + (x.price || 0) * x.qty, 0);
-    b4mEl('[data-cart]').innerHTML = b4mCart.map((x, i) => `<div class="row"><span>${homeEsc(x.name)} ×${x.qty}<br><small>${x.id ? (x.price * x.qty).toLocaleString() + ' MMK' : 'Price to be confirmed · Availability Not Guaranteed'}</small></span><button data-del="${i}">Remove</button></div>`).join('') + (b4mCart.length ? `<p>Listed items: ${known.toLocaleString()} MMK, before delivery and service fees</p>` : '<p>Nothing yet.</p>');
+    const ASK = 'Buy something for me', count = b4mCart.reduce((s, x) => s + x.qty, 0);
+    const tabs = ['All', ...new Set(b4mMenu.map(x => x.category)), ASK, 'My requests'];
+    const input = (f, ph, type = 'text') => `<input data-f="${f}" type="${type}" placeholder="${ph}" maxlength="${f === 'a' ? 300 : 200}" value="${homeEsc(b4mForm[f])}">`;
+    let body;
+    if (b4mTab === 'Basket') {
+        body = `<div class="panel">${b4mCart.map((x, i) => `<div class="line"><span><b>${homeEsc(x.name)}</b> ×${x.qty}<br><small>${x.id ? money(x.price * x.qty) : 'Price to be confirmed · Availability not guaranteed'}</small></span><button data-del="${i}">Remove</button></div>`).join('') || 'Your basket is empty.'}</div>
+            <div class="panel"><b>Delivery details</b>${input('p', 'Phone number', 'tel')}${input('a', 'Delivery address')}${input('o', 'Note (optional)')}<small>We send the final total, with delivery and service fees, for your approval.</small></div>
+            <button data-send class="bar" ${count ? '' : 'disabled'}>Ask for final price</button>`;
+    } else if (b4mTab === ASK) {
+        body = `<div class="panel"><b>Tell us what you need</b><br><small style="color:#b45309">Availability not guaranteed</small><input data-n placeholder="Item name" maxlength="80"><input data-s placeholder="Brand, shop or description" maxlength="120"><input data-q type="number" min="1" max="20" placeholder="Quantity" value="1"><button data-add>Add to basket</button></div>`;
+    } else if (b4mTab === 'My requests') {
+        body = b4mReq.map(r => `<div class="panel"><b>#${r.id} · ${homeEsc(r.status.replace('_', ' '))}</b><br><small>${r.items.map(x => `${homeEsc(x.name)} ×${x.qty}${x.price ? ' · ' + money(x.price) : ''}`).join('<br>')}${r.removed ? '<br>Not available: ' + r.removed.map(n => homeEsc(n)).join(', ') : ''}</small>${r.total ? `<div class="line"><span><small>Delivery ${money(r.delivery)} · Service ${money(r.service)}</small><br><b>${money(r.total)}</b></span></div>` : ''}${r.status === 'quoted' ? `<button data-yes="${r.id}" data-t="${r.total}">Accept</button> <button data-no="${r.id}" data-t="${r.total}">Decline</button>` : ''}</div>`).join('') || '<div class="panel">No requests yet.</div>';
+    } else {
+        const list = b4mMenu.filter(x => b4mTab === 'All' || x.category === b4mTab);
+        body = `<div class="grid">${list.map(x => `<div class="card"><div class="pic" ${x.image ? `style="background-image:url('${homeEsc(x.image)}')"` : ''}>${x.image ? '' : '🛍️'}</div><div class="info"><b>${homeEsc(x.name)}</b><small>${homeEsc(x.description || x.shop)}</small><b style="color:var(--primary)">${money(x.price)}</b><button data-i="${x.id}" ${x.available ? '' : 'disabled'}>${x.available ? '+ Add' : 'Sold out'}</button></div></div>`).join('')}</div>${list.length || b4mNote ? '' : '<div class="panel">No items yet. Please check back soon.</div>'}`;
+    }
+    b4mBox().querySelector('[data-body]').innerHTML = `<h2>Buy4Me</h2><p class="sub">We buy it and bring it to you.</p><div class="chips">${tabs.map(n => `<button data-tab="${homeEsc(n)}" class="${n === b4mTab ? 'on' : ''}">${n === ASK ? '✨ ' : ''}${homeEsc(n)}</button>`).join('')}</div><p class="sub" role="status">${homeEsc(b4mNote)}</p>${body}${count && b4mTab !== 'Basket' ? `<button class="bar" data-tab="Basket">View basket · ${count} item${count > 1 ? 's' : ''}</button>` : ''}`;
 }
 async function onB4M(e) {
     const b = e.target.closest('button'); if (!b || b4mBusy) return;
     const d = b.dataset, changed = () => { b4mKey = ''; paintB4M(); };
-    b4mEl('[data-msg]').textContent = '';
-    if ('x' in d) document.getElementById('b4m').hidden = true;
+    b4mNote = '';
+    if (d.tab) { b4mTab = d.tab; paintB4M(); }
     else if (d.i) {
         const p = b4mMenu.find(x => x.id === Number(d.i)), old = b4mCart.find(x => x.id === p.id);
         if (old) old.qty = Math.min(20, old.qty + 1); else b4mCart.push({ id: p.id, name: p.name, price: p.price, qty: 1 });
         changed();
     } else if ('add' in d) {
-        const name = b4mEl('[data-n]').value.trim(); if (name.length < 2) return;
-        b4mCart.push({ name, shop: b4mEl('[data-s]').value.trim(), qty: Math.max(1, Math.min(20, parseInt(b4mEl('[data-q]').value, 10) || 1)) });
-        b4mEl('[data-n]').value = b4mEl('[data-s]').value = ''; changed();
+        const val = s => b4mBox().querySelector(s).value.trim(), name = val('[data-n]');
+        if (name.length < 2) { b4mNote = 'Write the item name.'; return paintB4M(); }
+        b4mCart.push({ name, shop: val('[data-s]'), qty: Math.max(1, Math.min(20, parseInt(val('[data-q]'), 10) || 1)) });
+        b4mNote = 'Added to your basket.'; changed();
     } else if (d.del) { b4mCart.splice(Number(d.del), 1); changed(); }
     else {
         b4mBusy = true;
         if ('send' in d) {
             b4mKey = b4mKey || Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-            if (await b4mCall({ key: b4mKey, items: b4mCart, phone: b4mEl('[data-p]').value.trim(), address: b4mEl('[data-a]').value.trim(), note: b4mEl('[data-o]').value.trim() })) {
-                b4mCart = []; changed(); b4mEl('[data-msg]').textContent = 'Sent. We will message you with the final price.';
+            if (await b4mCall({ key: b4mKey, items: b4mCart, phone: b4mForm.p.trim(), address: b4mForm.a.trim(), note: b4mForm.o.trim() })) {
+                b4mCart = []; b4mTab = 'My requests'; b4mNote = 'Sent. We will message you with the final price.'; changed();
             }
         } else await b4mCall({ action: d.yes ? 'accept' : 'decline', id: Number(d.yes || d.no), total: Number(d.t) });
         b4mBusy = false;
